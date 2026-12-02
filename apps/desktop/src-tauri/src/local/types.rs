@@ -406,6 +406,61 @@ pub(crate) fn check_password(value: &str, field: &str) -> Result<(), CommandErro
     Ok(())
 }
 
+/// MySQL and MariaDB, the engines with a separate root account.
+pub(crate) fn is_mysql_family(engine: Engine) -> bool {
+    matches!(engine, Engine::Mysql | Engine::Mariadb)
+}
+
+/// MySQL/MariaDB users named root are the admin account itself: the entrypoints refuse
+/// `MYSQL_USER=root`, so the Password field becomes the root password.
+pub(crate) fn is_root_user(engine: Engine, user: &str) -> bool {
+    is_mysql_family(engine) && user.eq_ignore_ascii_case("root")
+}
+
+/// Whether the request has a root password apart from the user's own (the "Root password" field).
+pub(crate) fn has_separate_root(engine: Engine, user: &str) -> bool {
+    is_mysql_family(engine) && !is_root_user(engine, user)
+}
+
+/// The admin password: for a root user it is the Password field itself.
+pub(crate) fn admin_password(request: &LocalRequest) -> &str {
+    if is_root_user(request.engine, &request.user) {
+        &request.password
+    } else {
+        &request.root_password
+    }
+}
+
+/// A MySQL/MariaDB app user with no password, which the Docker entrypoints skip creating.
+pub(crate) fn needs_passwordless_user(engine: Engine, user: &str, password: &str) -> bool {
+    has_separate_root(engine, user) && password.is_empty()
+}
+
+/// `CREATE USER` + `GRANT ALL` on the database for each host. `_` is a wildcard in GRANT's
+/// database name, so it is escaped, as the official entrypoints do.
+pub(crate) fn mysql_user_sql(database: &str, user: &str, password: &str, hosts: &[&str]) -> String {
+    let escaped = database.replace('_', "\\_");
+    let mut sql = String::new();
+    for host in hosts {
+        sql.push_str(&format!(
+            "CREATE USER IF NOT EXISTS '{user}'@'{host}' IDENTIFIED BY '{password}';\n"
+        ));
+        sql.push_str(&format!(
+            "GRANT ALL PRIVILEGES ON `{escaped}`.* TO '{user}'@'{host}';\n"
+        ));
+    }
+    sql
+}
+
+/// Like `check_password`, but an empty value is allowed: a passwordless local login. The
+/// installers' admin passwords stay on `check_password`, as they need one.
+pub(crate) fn check_optional_password(value: &str, field: &str) -> Result<(), CommandError> {
+    if value.is_empty() {
+        return Ok(());
+    }
+    check_password(value, field)
+}
+
 /// The pinned version for `id`, or an error if it isn't on the allow-list.
 pub(crate) fn pinned_version(engine: Engine, id: &str) -> Result<VersionOption, CommandError> {
     template(engine)
@@ -436,14 +491,10 @@ impl LocalRequest {
         pinned_version(self.engine, &self.version)?;
         // MySQL user names are at most 32 characters
         check_identifier(&self.user, "User", 32)?;
-        if self.engine != Engine::Postgres && self.user.eq_ignore_ascii_case("root") {
-            return Err(invalid(
-                "Pick a user other than root: root is the admin account.",
-            ));
-        }
-        check_password(&self.password, "Password")?;
-        if template(self.engine).has_root_password && self.provider == Provider::Docker {
-            check_password(&self.root_password, "Root password")?;
+        check_optional_password(&self.password, "Password")?;
+        // A root user's password is the Password field: there is no separate root password
+        if self.provider == Provider::Docker && has_separate_root(self.engine, &self.user) {
+            check_optional_password(&self.root_password, "Root password")?;
         }
         check_port(self.port)?;
         if !self.container_name.is_empty() {
@@ -494,7 +545,6 @@ pub(crate) mod tests {
         check(&|r| r.database = "shop; DROP".into());
         check(&|r| r.database = "1shop".into());
         check(&|r| r.database = String::new());
-        check(&|r| r.user = "root".into());
         check(&|r| r.user = "a".repeat(33));
         check(&|r| r.password = "short".into());
         check(&|r| r.password = "has space in it".into());
@@ -505,6 +555,35 @@ pub(crate) mod tests {
         check(&|r| r.container_name = "../etc".into());
         check(&|r| r.container_name = "-flag".into());
         check(&|r| r.provider = Provider::File);
+    }
+
+    #[test]
+    fn root_is_allowed_for_mysql_family_only() {
+        for engine in [Engine::Mysql, Engine::Mariadb] {
+            let mut r = request(engine, Provider::Docker);
+            r.user = "Root".into();
+            r.root_password = String::new();
+            r.validate().unwrap();
+            r.password = "short".into();
+            r.validate().unwrap_err();
+        }
+        assert!(is_root_user(Engine::Mysql, "ROOT"));
+        assert!(!is_root_user(Engine::Postgres, "root"));
+    }
+
+    #[test]
+    fn an_empty_password_is_allowed_but_a_short_one_is_not() {
+        for engine in [Engine::Postgres, Engine::Mysql, Engine::Mariadb] {
+            let mut r = request(engine, Provider::Docker);
+            r.password = String::new();
+            r.root_password = String::new();
+            r.validate().unwrap();
+            r.password = "short".into();
+            r.validate().unwrap_err();
+        }
+        assert!(check_password("", "Admin password").is_err());
+        assert!(check_optional_password("", "Password").is_ok());
+        assert!(check_optional_password("has space in it", "Password").is_err());
     }
 
     #[test]

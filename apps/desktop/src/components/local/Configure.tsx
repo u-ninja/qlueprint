@@ -101,7 +101,9 @@ export function Configure(props: {
     const server = draft.engine !== 'sqlite';
     const native = draft.provider === 'native';
     // The Windows installers (EDB, MariaDB MSI) take the admin password; Homebrew and Linux use socket auth
-    const rootPassword = template.hasRootPassword ? !native || os === 'windows' : native && os === 'windows';
+    // A MySQL/MariaDB root user signs in with the Password field, which also becomes the installer's admin password
+    const rootUser = template.hasRootPassword && draft.user.toLowerCase() === 'root';
+    const rootPassword = !rootUser && (template.hasRootPassword ? !native || os === 'windows' : native && os === 'windows');
 
     async function next() {
         setChecking(true);
@@ -188,7 +190,7 @@ export function Configure(props: {
                             label="Password"
                             value={draft.password}
                             onChange={(password) => change({ password })}
-                            hint="Generated for you. It goes into your system’s credential store, never into a file."
+                            hint="Generated for you, or clear it for a login without a password. It goes into your system’s credential store, never into a file."
                         />
                     </div>
                 )}
@@ -202,7 +204,7 @@ export function Configure(props: {
                             hint={
                                 native
                                     ? 'For the server’s admin account. Copy it now: QluePrint doesn’t show it again.'
-                                    : 'For the root account. Copy it now: QluePrint doesn’t show it again.'
+                                    : 'For the root account, or clear it to leave root without a password. Copy it now: QluePrint doesn’t show it again.'
                             }
                         />
                     </div>

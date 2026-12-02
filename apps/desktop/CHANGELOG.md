@@ -2,6 +2,11 @@ AI# Changelog
 
 Shown in the "What's new" window after an update. One `## version` heading per release, one `- ` line per change.
 
+## 0.3.4
+
+- Create local database: leave the password empty for a passwordless login, and use root as the user for MySQL and MariaDB
+- Fixed connecting to MariaDB with an empty password
+
 ## 0.3.3
 
 - Fixed saving a SQL Server connection with Microsoft sign-in failing on Windows with "Couldn't use the system credential store"

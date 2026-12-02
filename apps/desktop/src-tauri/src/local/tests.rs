@@ -181,11 +181,12 @@ fn docker_path() -> PathBuf {
     process::find_program("docker", &[]).expect("docker on PATH")
 }
 
-async fn docker_round_trip(engine: Engine, base_port: u16) {
+async fn docker_round_trip(engine: Engine, base_port: u16, tweak: fn(&mut LocalRequest)) {
     let env = Env::new().await;
     let deps = env.deps();
     let events = Events::default();
     let mut req = request(engine, Provider::Docker);
+    tweak(&mut req);
     req.port = ports::next_free(base_port, ports::port_free).expect("a free port");
     req.container_name = format!("qc-test-{}-{}", engine_slug(engine), saved::new_id());
     let _cleanup = DockerCleanup(req.container_name.clone());
@@ -239,7 +240,9 @@ async fn docker_round_trip(engine: Engine, base_port: u16) {
     )
     .await
     .unwrap();
-    assert!(!logs.contains(&req.password) && !logs.contains(&req.root_password));
+    for secret in [&req.password, &req.root_password] {
+        assert!(secret.is_empty() || !logs.contains(secret.as_str()));
+    }
 
     let stopped = lifecycle(&deps, &id, Lifecycle::Stop).await.unwrap();
     assert_eq!(stopped.status, InstanceStatus::Stopped);
@@ -270,19 +273,57 @@ async fn docker_round_trip(engine: Engine, base_port: u16) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn docker_postgres_round_trip() {
-    docker_round_trip(Engine::Postgres, 55432).await;
+    docker_round_trip(Engine::Postgres, 55432, |_| {}).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn docker_mysql_round_trip() {
-    docker_round_trip(Engine::Mysql, 53306).await;
+    docker_round_trip(Engine::Mysql, 53306, |_| {}).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn docker_mariadb_round_trip() {
-    docker_round_trip(Engine::Mariadb, 53406).await;
+    docker_round_trip(Engine::Mariadb, 53406, |_| {}).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn docker_postgres_without_a_password() {
+    docker_round_trip(Engine::Postgres, 55532, |r| r.password.clear()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn docker_mysql_without_passwords() {
+    docker_round_trip(Engine::Mysql, 53316, |r| {
+        r.password.clear();
+        r.root_password.clear();
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn docker_mariadb_user_without_a_password() {
+    docker_round_trip(Engine::Mariadb, 53416, |r| r.password.clear()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn docker_mysql_as_root() {
+    docker_round_trip(Engine::Mysql, 53326, |r| r.user = "root".into()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn docker_mariadb_as_root_without_a_password() {
+    docker_round_trip(Engine::Mariadb, 53426, |r| {
+        r.user = "root".into();
+        r.password.clear();
+    })
+    .await;
 }
 
 /// Never touches a container without QluePrint's labels: stop and remove are refused.

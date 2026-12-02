@@ -169,10 +169,16 @@ fn unsupported(
     }
 }
 
-/// Creates the login role unless it exists.
+/// Creates the login role unless it exists. With an empty password the role gets none (a
+/// `PASSWORD ''` never matches), so it signs in only where pg_hba.conf says `trust`.
 pub(crate) fn pg_role_sql(user: &str, password: &str) -> String {
+    let password = if password.is_empty() {
+        String::new()
+    } else {
+        format!(" PASSWORD '{password}'")
+    };
     format!(
-        "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{user}') THEN CREATE ROLE {user} LOGIN PASSWORD '{password}'; END IF; END $$;"
+        "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{user}') THEN CREATE ROLE {user} LOGIN{password}; END IF; END $$;"
     )
 }
 
@@ -187,15 +193,17 @@ pub(crate) fn setup_sql(engine: Engine, database: &str, user: &str, password: &s
         ),
         _ => {
             let mut sql = format!("CREATE DATABASE IF NOT EXISTS `{database}`;\n");
-            // TCP from 127.0.0.1 can match 'localhost' or the address, depending on name resolution
-            for host in ["localhost", "127.0.0.1", "::1"] {
-                sql.push_str(&format!(
-                    "CREATE USER IF NOT EXISTS '{user}'@'{host}' IDENTIFIED BY '{password}';\n"
-                ));
-                sql.push_str(&format!(
-                    "GRANT ALL PRIVILEGES ON `{database}`.* TO '{user}'@'{host}';\n"
-                ));
+            // root already exists and owns everything: don't touch its account
+            if super::types::is_root_user(engine, user) {
+                return sql;
             }
+            // TCP from 127.0.0.1 can match 'localhost' or the address, depending on name resolution
+            sql.push_str(&super::types::mysql_user_sql(
+                database,
+                user,
+                password,
+                &["localhost", "127.0.0.1", "::1"],
+            ));
             sql
         }
     }
@@ -557,7 +565,13 @@ pub(crate) fn recipe(i: &Inputs) -> Recipe {
 
 /// The plan the consent dialog shows. The token is a hash of everything shown, so the approval
 /// covers exactly these commands.
-pub(crate) fn to_plan(r: &Recipe, engine: Engine, database: &str, user: &str) -> NativePlan {
+pub(crate) fn to_plan(
+    r: &Recipe,
+    engine: Engine,
+    database: &str,
+    user: &str,
+    password: &str,
+) -> NativePlan {
     let commands: Vec<String> = if r.supported {
         r.install
             .iter()
@@ -571,7 +585,12 @@ pub(crate) fn to_plan(r: &Recipe, engine: Engine, database: &str, user: &str) ->
         .setup
         .as_ref()
         .map(|setup| {
-            let sql = setup_sql(engine, database, user, MASK);
+            let sql = setup_sql(
+                engine,
+                database,
+                user,
+                if password.is_empty() { "" } else { MASK },
+            );
             match setup {
                 Setup::Client(step) => format!("{} <<SQL\n{sql}SQL", step.display()),
                 Setup::Sqlx {
@@ -813,7 +832,14 @@ mod tests {
     }
 
     fn commands(r: &Recipe) -> Vec<String> {
-        to_plan(r, Engine::Postgres, "qlueprint_demo", "qlueprint").commands
+        to_plan(
+            r,
+            Engine::Postgres,
+            "qlueprint_demo",
+            "qlueprint",
+            "Root-pass-456",
+        )
+        .commands
     }
 
     #[test]
@@ -1010,9 +1036,32 @@ mod tests {
         assert_eq!(my.matches("CREATE USER IF NOT EXISTS").count(), 3);
 
         let r = recipe(&inputs(Os::Linux, Some(Manager::Apt), Engine::Mysql, "8.4"));
-        let plan = to_plan(&r, Engine::Mysql, "qlueprint_demo", "qlueprint");
+        let plan = to_plan(
+            &r,
+            Engine::Mysql,
+            "qlueprint_demo",
+            "qlueprint",
+            "Root-pass-456",
+        );
         assert!(plan.setup_sql.contains("IDENTIFIED BY '********'"));
         assert!(!plan.setup_sql.contains("Root-pass-456"));
+        let empty = to_plan(&r, Engine::Mysql, "qlueprint_demo", "qlueprint", "");
+        assert!(empty.setup_sql.contains("IDENTIFIED BY ''"));
+        assert_ne!(empty.consent_token, plan.consent_token);
+    }
+
+    #[test]
+    fn an_empty_password_makes_a_passwordless_role_and_user() {
+        let pg = setup_sql(Engine::Postgres, "shop", "app", "");
+        assert!(pg.contains("CREATE ROLE app LOGIN;"));
+        assert!(!pg.contains("PASSWORD"));
+        assert!(pg_role_sql("app", "pw-12345678").contains("LOGIN PASSWORD 'pw-12345678'"));
+        let my = setup_sql(Engine::Mysql, "shop", "app", "");
+        assert!(my.contains("'app'@'localhost' IDENTIFIED BY '';"));
+        let escaped = setup_sql(Engine::Mysql, "my_shop", "app", "pw-12345678");
+        assert!(escaped.contains("GRANT ALL PRIVILEGES ON `my\\_shop`.* TO 'app'@'::1'"));
+        let root = setup_sql(Engine::Mariadb, "shop", "Root", "pw-12345678");
+        assert_eq!(root, "CREATE DATABASE IF NOT EXISTS `shop`;\n");
     }
 
     #[test]
@@ -1029,8 +1078,16 @@ mod tests {
             Engine::Postgres,
             "16",
         ));
-        let token =
-            |r: &Recipe| to_plan(r, Engine::Postgres, "qlueprint_demo", "qlueprint").consent_token;
+        let token = |r: &Recipe| {
+            to_plan(
+                r,
+                Engine::Postgres,
+                "qlueprint_demo",
+                "qlueprint",
+                "Root-pass-456",
+            )
+            .consent_token
+        };
         assert_eq!(token(&a), token(&a.clone()));
         assert_ne!(token(&a), token(&b));
     }

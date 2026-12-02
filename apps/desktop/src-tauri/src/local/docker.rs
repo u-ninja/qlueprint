@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::process::{self, Cancel, Cmd, RunError};
-use super::types::{Engine, Os};
+use super::types::{Engine, Os, is_root_user, mysql_user_sql, needs_passwordless_user};
 use crate::db::{CommandError, ErrorCode};
 
 pub(crate) const LABEL_MANAGED: &str = "com.querycraft.managed";
@@ -409,6 +409,13 @@ pub(crate) fn login_from_env(engine: Engine, env: &HashMap<String, String>) -> E
                 mariadb.or_else(|| get(&format!("MYSQL_{name}")))
             };
             let database = var("DATABASE").unwrap_or_default();
+            if let Some(user) = get(ENV_PASSWORDLESS_USER) {
+                return EnvLogin {
+                    user,
+                    database,
+                    password: Some(String::new()),
+                };
+            }
             if let (Some(user), Some(password)) = (var("USER"), var("PASSWORD")) {
                 return EnvLogin {
                     user,
@@ -560,6 +567,56 @@ pub(crate) fn volume_args(instance_id: &str, database: &str, volume: &str) -> Ve
     args
 }
 
+/// Marks a MySQL/MariaDB container whose app user has no password: the entrypoints skip such a
+/// user, so QluePrint creates it after the first start (`Docker::create_passwordless_user`).
+pub(crate) const ENV_PASSWORDLESS_USER: &str = "QLUEPRINT_PASSWORDLESS_USER";
+
+/// The env a container is created with. An empty password never goes out as an empty variable:
+/// Postgres refuses to start with one, so it gets `trust` (loopback-only publish), and the
+/// MySQL/MariaDB root gets the images' explicit allow-empty switch. `spec.root_password` is
+/// already the admin password (`types::admin_password`).
+fn container_env(spec: &ContainerSpec) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = Vec::new();
+    let mut set = |key: String, value: &str| env.push((key, value.to_owned()));
+    match spec.engine {
+        Engine::Postgres => {
+            set("POSTGRES_USER".into(), spec.user);
+            if spec.password.is_empty() {
+                set("POSTGRES_HOST_AUTH_METHOD".into(), "trust");
+            } else {
+                set("POSTGRES_PASSWORD".into(), spec.password);
+            }
+            set("POSTGRES_DB".into(), spec.database);
+        }
+        Engine::Mysql | Engine::Mariadb => {
+            let (prefix, allow_empty) = if spec.engine == Engine::Mysql {
+                ("MYSQL", ("MYSQL_ALLOW_EMPTY_PASSWORD", "yes"))
+            } else {
+                ("MARIADB", ("MARIADB_ALLOW_EMPTY_ROOT_PASSWORD", "1"))
+            };
+            if spec.root_password.is_empty() {
+                set(allow_empty.0.into(), allow_empty.1);
+            } else {
+                set(format!("{prefix}_ROOT_PASSWORD"), spec.root_password);
+            }
+            if needs_passwordless_user(spec.engine, spec.user, spec.password) {
+                set(ENV_PASSWORDLESS_USER.into(), spec.user);
+            } else if !is_root_user(spec.engine, spec.user) {
+                set(format!("{prefix}_USER"), spec.user);
+                set(format!("{prefix}_PASSWORD"), spec.password);
+            }
+            set(format!("{prefix}_DATABASE"), spec.database);
+        }
+        Engine::Sqlite | Engine::Mssql => unreachable!(),
+    }
+    env
+}
+
+/// SQL that makes the app user the entrypoint skipped, with all rights on its database.
+pub(crate) fn passwordless_user_sql(database: &str, user: &str) -> String {
+    mysql_user_sql(database, user, "", &["%"])
+}
+
 /// `docker create` arguments, and the env values the child process gets. Secrets go in the
 /// child's environment and the arguments only name them (`-e POSTGRES_PASSWORD`), so they never
 /// show up in a process list.
@@ -590,29 +647,7 @@ pub(crate) fn create_args(spec: &ContainerSpec) -> (Vec<String>, Vec<(String, St
             unreachable!("only server engines QluePrint creates have a container")
         }
     };
-    let env: Vec<(String, String)> = match spec.engine {
-        Engine::Postgres => vec![
-            ("POSTGRES_USER", spec.user),
-            ("POSTGRES_PASSWORD", spec.password),
-            ("POSTGRES_DB", spec.database),
-        ],
-        Engine::Mysql => vec![
-            ("MYSQL_ROOT_PASSWORD", spec.root_password),
-            ("MYSQL_USER", spec.user),
-            ("MYSQL_PASSWORD", spec.password),
-            ("MYSQL_DATABASE", spec.database),
-        ],
-        Engine::Mariadb => vec![
-            ("MARIADB_ROOT_PASSWORD", spec.root_password),
-            ("MARIADB_USER", spec.user),
-            ("MARIADB_PASSWORD", spec.password),
-            ("MARIADB_DATABASE", spec.database),
-        ],
-        Engine::Sqlite | Engine::Mssql => unreachable!(),
-    }
-    .into_iter()
-    .map(|(k, v)| (k.to_owned(), v.to_owned()))
-    .collect();
+    let env = container_env(spec);
 
     let mut args: Vec<String> = ["create", "--name", spec.name].map(str::to_owned).to_vec();
     args.extend(labels(spec.instance_id, spec.database));
@@ -711,6 +746,11 @@ impl Docker {
         timeout: Duration,
     ) -> Result<String, CommandError> {
         let cmd = self.cmd(args.iter().map(|a| (*a).to_owned()).collect(), timeout);
+        self.run(cmd, action).await
+    }
+
+    /// Runs a prepared command (extra env, stdin), mapping a failure to a structured error.
+    async fn run(&self, cmd: Cmd, action: &str) -> Result<String, CommandError> {
         let out = process::output(&cmd)
             .await
             .map_err(|e| run_error(e, action))?;
@@ -892,13 +932,34 @@ impl Docker {
         let (args, env) = create_args(spec);
         let mut cmd = self.cmd(args, LIFECYCLE_TIMEOUT);
         cmd.env.extend(env);
-        let out = process::output(&cmd)
-            .await
-            .map_err(|e| run_error(e, "Creating the container"))?;
-        if !out.success {
-            return Err(docker_error(&out.stderr, "Creating the container"));
+        let out = self.run(cmd, "Creating the container").await?;
+        Ok(out.trim().to_owned())
+    }
+
+    /// Creates the app user with no password (the entrypoints skip one) once the server is up,
+    /// by running SQL as root inside the container.
+    pub(crate) async fn create_passwordless_user(
+        &self,
+        id: &str,
+        spec: &ContainerSpec<'_>,
+    ) -> Result<(), CommandError> {
+        let client = if spec.engine == Engine::Mariadb {
+            "mariadb"
+        } else {
+            "mysql"
+        };
+        let mut args = ["exec", "-i"].map(str::to_owned).to_vec();
+        let mut env = Vec::new();
+        // the password travels in the child's env, never in the arguments
+        if !spec.root_password.is_empty() {
+            args.extend(["-e".to_owned(), "MYSQL_PWD".to_owned()]);
+            env.push(("MYSQL_PWD".to_owned(), spec.root_password.to_owned()));
         }
-        Ok(out.stdout.trim().to_owned())
+        args.extend([id.to_owned(), client.to_owned(), "-uroot".to_owned()]);
+        let mut cmd = self.cmd(args, LIFECYCLE_TIMEOUT);
+        cmd.env.extend(env);
+        cmd.stdin = Some(passwordless_user_sql(spec.database, spec.user));
+        self.run(cmd, "Creating the database user").await.map(drop)
     }
 
     /// start, stop or restart a container. Callers check `check_managed` first.
@@ -1203,6 +1264,82 @@ pub(crate) mod tests {
             volume,
             "volume create --label com.querycraft.managed=true --label com.querycraft.instance-id=1a2b --label com.querycraft.database=qlueprint_demo qlueprint-1a2b"
         );
+    }
+
+    fn env_of(engine: Engine, user: &str, password: &str, root: &str) -> HashMap<String, String> {
+        let spec = ContainerSpec {
+            instance_id: "1a2b",
+            engine,
+            image: "img",
+            name: "n",
+            volume: "v",
+            port: 5433,
+            database: "shop",
+            user,
+            password,
+            // as create_docker passes it: a root user's password is the admin password
+            root_password: if is_root_user(engine, user) {
+                password
+            } else {
+                root
+            },
+        };
+        let (args, env) = create_args(&spec);
+        let joined = args.join(" ");
+        for (k, v) in &env {
+            assert!(!v.is_empty(), "{k} is empty");
+            assert!(joined.contains(&format!("-e {k}")));
+        }
+        env.into_iter().collect()
+    }
+
+    #[test]
+    fn empty_passwords_use_each_images_own_switch() {
+        let pg = env_of(Engine::Postgres, "app", "", "");
+        assert_eq!(pg["POSTGRES_HOST_AUTH_METHOD"], "trust");
+        assert!(!pg.contains_key("POSTGRES_PASSWORD"));
+        let login = login_from_env(Engine::Postgres, &pg);
+        assert_eq!(login.password.as_deref(), Some(""));
+
+        let my = env_of(Engine::Mysql, "app", "", "");
+        assert_eq!(my["MYSQL_ALLOW_EMPTY_PASSWORD"], "yes");
+        assert_eq!(my[ENV_PASSWORDLESS_USER], "app");
+        assert!(!my.contains_key("MYSQL_USER") && !my.contains_key("MYSQL_PASSWORD"));
+        let login = login_from_env(Engine::Mysql, &my);
+        assert_eq!(
+            (login.user.as_str(), login.password.as_deref()),
+            ("app", Some(""))
+        );
+
+        let maria = env_of(Engine::Mariadb, "app", "user-pass-123", "");
+        assert_eq!(maria["MARIADB_ALLOW_EMPTY_ROOT_PASSWORD"], "1");
+        assert_eq!(maria["MARIADB_USER"], "app");
+        assert_eq!(maria["MARIADB_PASSWORD"], "user-pass-123");
+    }
+
+    #[test]
+    fn a_root_user_uses_the_password_as_the_root_password() {
+        let my = env_of(Engine::Mysql, "Root", "root-pass-1", "ignored-pass");
+        assert_eq!(my["MYSQL_ROOT_PASSWORD"], "root-pass-1");
+        assert_eq!(my["MYSQL_DATABASE"], "shop");
+        assert!(!my.contains_key("MYSQL_USER") && !my.contains_key("MYSQL_PASSWORD"));
+        assert!(!my.contains_key(ENV_PASSWORDLESS_USER));
+        let maria = env_of(Engine::Mariadb, "root", "", "ignored-pass");
+        assert_eq!(maria["MARIADB_ALLOW_EMPTY_ROOT_PASSWORD"], "1");
+        assert!(!maria.contains_key("MARIADB_ROOT_PASSWORD"));
+        assert!(!maria.contains_key("MARIADB_USER"));
+        let login = login_from_env(Engine::Mariadb, &maria);
+        assert_eq!(
+            (login.user.as_str(), login.password.as_deref()),
+            ("root", Some(""))
+        );
+    }
+
+    #[test]
+    fn passwordless_user_sql_grants_on_the_escaped_database() {
+        let sql = passwordless_user_sql("my_shop", "app");
+        assert!(sql.contains("CREATE USER IF NOT EXISTS 'app'@'%' IDENTIFIED BY ''"));
+        assert!(sql.contains("GRANT ALL PRIVILEGES ON `my\\_shop`.* TO 'app'@'%'"));
     }
 
     #[test]

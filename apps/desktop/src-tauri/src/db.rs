@@ -690,8 +690,12 @@ pub(crate) async fn open(request: ConnectRequest) -> Result<Open, CommandError> 
                 .host(&server.host)
                 .port(server.port)
                 .username(&server.user)
-                .password(&password)
                 .ssl_mode(server.ssl_mode.mysql());
+            // An empty password is no password: sqlx would send a scrambled empty string, which
+            // MariaDB rejects as "using password: YES"
+            if !password.is_empty() {
+                options = options.password(&password);
+            }
             if !server.ssl_ca.is_empty() {
                 options = options.ssl_ca(&server.ssl_ca);
             }

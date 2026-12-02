@@ -222,6 +222,37 @@ fn daemon_blocker(status: &DockerStatus) -> Option<String> {
     }
 }
 
+/// Warnings for a passwordless login: anything on this machine can sign in.
+fn password_warnings(request: &LocalRequest) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if request.engine == Engine::Sqlite {
+        return warnings;
+    }
+    if request.password.is_empty() {
+        warnings
+            .push("No password: any program on this machine can sign in to this database.".into());
+        if request.provider == Provider::Native && request.engine == Engine::Postgres {
+            warnings.push(
+                "A native PostgreSQL role without a password can sign in only where the server’s pg_hba.conf allows it (trust). Some installs require a password over TCP."
+                    .into(),
+            );
+        }
+    }
+    if request.provider == Provider::Native && types::is_root_user(request.engine, &request.user) {
+        warnings.push(
+            "Signing in as root: QluePrint creates the database but leaves root’s password as the server has it. On Homebrew root has none, so leave the password empty."
+                .into(),
+        );
+    }
+    if request.provider == Provider::Docker
+        && types::has_separate_root(request.engine, &request.user)
+        && request.root_password.is_empty()
+    {
+        warnings.push("No root password: any program on this machine can sign in as root.".into());
+    }
+    warnings
+}
+
 /// Validates the request and describes what creating it would do, without changing anything.
 pub(crate) async fn plan(local: &Local, request: &LocalRequest) -> Result<LocalPlan, CommandError> {
     request.validate()?;
@@ -299,7 +330,7 @@ pub(crate) async fn plan(local: &Local, request: &LocalRequest) -> Result<LocalP
         Provider::Native => {
             let recipe = native_recipe(request);
             if recipe.needs_root_password {
-                types::check_password(&request.root_password, "Admin password")?;
+                types::check_password(types::admin_password(request), "Admin password")?;
             }
             plan.version = recipe.version.clone();
             plan.port = Some(recipe.port);
@@ -324,9 +355,11 @@ pub(crate) async fn plan(local: &Local, request: &LocalRequest) -> Result<LocalP
                 request.engine,
                 &request.database,
                 &request.user,
+                &request.password,
             ));
         }
     }
+    plan.warnings.extend(password_warnings(request));
     Ok(plan)
 }
 
@@ -343,7 +376,7 @@ fn native_recipe(request: &LocalRequest) -> native::Recipe {
         engine: request.engine,
         version: &request.version,
         port: request.port,
-        root_password: &request.root_password,
+        root_password: types::admin_password(request),
     })
 }
 
@@ -803,23 +836,22 @@ async fn create_docker(
 
     // From here a failure keeps the instance (marked failed) so its logs can be read, while a
     // cancel removes the container and volume made above: they're new and hold nothing yet.
+    let spec = ContainerSpec {
+        instance_id: &id,
+        engine: request.engine,
+        image: &image,
+        name: &name,
+        volume: &volume,
+        port: request.port,
+        database: &request.database,
+        user: &request.user,
+        password: &request.password,
+        root_password: types::admin_password(request),
+    };
     let started = async {
         check_cancel(cancel)?;
         p.start(Stage::CreatingContainer);
-        let container_id = docker
-            .create(&ContainerSpec {
-                instance_id: &id,
-                engine: request.engine,
-                image: &image,
-                name: &name,
-                volume: &volume,
-                port: request.port,
-                database: &request.database,
-                user: &request.user,
-                password: &request.password,
-                root_password: &request.root_password,
-            })
-            .await?;
+        let container_id = docker.create(&spec).await?;
         instance.container_id = Some(container_id[..container_id.len().min(12)].to_owned());
         deps.local.store.put(instance.clone())?;
         p.done(Some(name.clone()));
@@ -838,6 +870,12 @@ async fn create_docker(
         )
         .await?;
         p.done(None);
+        // The MySQL/MariaDB entrypoints skip a user with no password: make it now
+        if types::needs_passwordless_user(request.engine, &request.user, &request.password) {
+            docker
+                .create_passwordless_user(&container_id, &spec)
+                .await?;
+        }
         Ok::<_, CommandError>(())
     }
     .await;
@@ -971,10 +1009,16 @@ async fn create_native(
         return Err(CommandError::new(ErrorCode::NativeUnsupported, message));
     }
     if recipe.needs_root_password {
-        types::check_password(&request.root_password, "Admin password")?;
+        types::check_password(types::admin_password(request), "Admin password")?;
     }
-    let consent =
-        native::to_plan(&recipe, request.engine, &request.database, &request.user).consent_token;
+    let consent = native::to_plan(
+        &recipe,
+        request.engine,
+        &request.database,
+        &request.user,
+        &request.password,
+    )
+    .consent_token;
     if request.consent.as_deref() != Some(consent.as_str()) {
         return Err(invalid(
             "Approve the install commands first; they changed since you reviewed them.",
