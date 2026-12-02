@@ -2,6 +2,11 @@ AI# Changelog
 
 Shown in the "What's new" window after an update. One `## version` heading per release, one `- ` line per change.
 
+## 0.4.0
+
+- Open and save SQL files, and browse, search and rerun local query history
+- Removed scheduled queries
+
 ## 0.3.4
 
 - Create local database: leave the password empty for a passwordless login, and use root as the user for MySQL and MariaDB

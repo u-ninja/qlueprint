@@ -142,7 +142,7 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             "open-file",
             "Open SQL File…",
             Some("CmdOrCtrl+O"),
-            false,
+            true,
         )?)
         .separator()
         .item(&item(app, "save", "Save", Some("CmdOrCtrl+S"), true)?)

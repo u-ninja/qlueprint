@@ -8,6 +8,7 @@ import type { Motion } from '@/lib/spring';
 import { isMac, isTauri } from '@/lib/utils';
 import { views } from './Rail';
 import { checkForUpdates } from '@/stores/updates';
+import { openSqlFile, saveSqlFile } from '@/stores/sql-files';
 
 // The app menu, shared by the in-app menu bar (Windows, Linux) and the native macOS menu, which
 // is built in src-tauri/src/chrome.rs with the same item ids. Both run the actions below.
@@ -155,11 +156,12 @@ export function createActions(openConnect: () => void): Actions {
         ...Object.fromEntries(themes.map(({ value }) => [`theme-${value}`, () => ui().setTheme(value)])),
         ...Object.fromEntries(motions.map(({ value }) => [`motion-${value}`, () => ui().setMotion(value)])),
         'new-query': () => useQuery.getState().newQuery(),
+        'open-file': () => void openSqlFile(),
         // A table tab's Save shows the Changes panel first; its Save buttons write the edits
         save: () => {
-            const { activeTab, tables, save } = useQuery.getState();
+            const { activeTab, queries, tables } = useQuery.getState();
             if (tables.some((t) => t.id === activeTab)) ui().setChangesOpen(true);
-            else save();
+            else if (queries.some((q) => q.id === activeTab)) void saveSqlFile(activeTab);
         },
         'close-tab': () => {
             const { activeTab, requestClose } = useQuery.getState();

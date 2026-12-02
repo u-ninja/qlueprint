@@ -9,7 +9,9 @@ import { tableKey } from '@/lib/table-details';
 import { sourceTable } from '@/lib/columns';
 import { rowsAsInsert } from '@/lib/row-copy';
 import { markAccepted, splitStatements } from '@/lib/sql-lint';
+import { useHistory } from './history';
 import { inShownWorkspace, useUi } from './ui';
+import { isSavingSqlFile, saveSqlFile } from './sql-files';
 
 export type Message = { at: Date; ok: boolean; text: string };
 
@@ -45,8 +47,10 @@ export type QueryTab = {
     title: string;
     /** What's in the editor now */
     sql: string;
-    /** What was last saved; only this survives a restart. sql !== saved means unsaved changes */
+    /** What was last saved; saved SQL and its optional file path survive a restart */
     saved: string;
+    /** Set for a query opened from a SQL file */
+    filePath: string | null;
     /** Picked in the toolbar; null (or a connection that's closed) means "the most recently opened connection" */
     connectionId: string | null;
     /** Picked in the toolbar for connectionId; null means the connection's own database */
@@ -127,6 +131,12 @@ type QueryState = {
     readSelection: () => string;
     /** Newest last, capped at 500 */
     messages: Message[];
+    fileError: string | null;
+    setFileError: (error: string | null) => void;
+    /** Opens SQL in a new tab; used by file open and query history */
+    openQuery: (input: { sql: string; title?: string; filePath?: string | null; connectionId?: string | null; database?: string | null }) => string;
+    /** Records a successful disk save without treating newer editor changes as saved */
+    markFileSaved: (workspace: string, id: string, filePath: string, savedSql: string, title?: string) => void;
     setSql: (sql: string) => void;
     setHasSelection: (hasSelection: boolean) => void;
     setReadSelection: (read: () => string) => void;
@@ -135,7 +145,7 @@ type QueryState = {
     /** The current query tab's database */
     setDatabase: (database: string) => void;
     /** Runs the current query tab, or reloads the table when a table tab is shown */
-    run: () => Promise<void>;
+    run: (sql?: string) => Promise<void>;
     /** Explains the current query tab's selection or script, without running it unless `analyze`; shows the Plan tab */
     explain: (analyze?: boolean) => Promise<void>;
     /** Runs the current query tab's last statement again, keeping all its rows */
@@ -184,6 +194,8 @@ type QueryState = {
     setActiveTab: (id: string) => void;
     /** The other workspaces' tabs, by workspace id, while one is shown */
     parked: Record<string, Tabs>;
+    /** Changes on every workspace switch, even when switching back. */
+    workspaceRevision: number;
     /** Explains a table tab's SELECT (its WHERE, filters and order), without running it unless `analyze` */
     explainTable: (id: string, analyze?: boolean) => Promise<void>;
     /** Puts tab `id` where tab `to` is, among tabs of the same kind (query or table) */
@@ -487,6 +499,7 @@ function queryTab(title: string, from?: QueryTab): QueryTab {
         title,
         sql: '',
         saved: '',
+        filePath: null,
         connectionId: from?.connectionId ?? null,
         database: from?.database ?? null,
         runningSince: null,
@@ -531,7 +544,7 @@ const debouncedLocalStorage = {
 // Don’t lose the last 400 ms of typing when the window closes
 window.addEventListener('pagehide', flush);
 
-type SavedTab = Pick<QueryTab, 'id' | 'title' | 'saved' | 'connectionId' | 'database'>;
+type SavedTab = Pick<QueryTab, 'id' | 'title' | 'saved' | 'filePath' | 'connectionId' | 'database'>;
 /** The shown workspace's saved query tabs, and the parked workspaces' (workspace: whose `queries` are) */
 type Saved = {
     queries: SavedTab[];
@@ -540,9 +553,11 @@ type Saved = {
     parked?: Record<string, { queries: SavedTab[]; currentQuery: string }>;
 };
 
-/** Only a tab's saved SQL survives a restart */
+/** Saved query text and an optional file path survive a restart */
 const savedTabs = (queries: QueryTab[]): SavedTab[] =>
-    queries.filter((q) => q.saved !== '').map(({ id, title, saved, connectionId, database }) => ({ id, title, saved, connectionId, database }));
+    queries
+        .filter((q) => q.saved !== '' || q.filePath !== null)
+        .map(({ id, title, saved, filePath, connectionId, database }) => ({ id, title, saved, filePath, connectionId, database }));
 
 /** The parked workspaces' saved tabs. Persisting runs on every change (each keystroke); parked
  * workspaces change only on a switch, so their part is worked out once per switch */
@@ -565,6 +580,7 @@ function restoreTabs(queries: SavedTab[] | undefined, current: string | undefine
         ...queryTab(q.title),
         ...q,
         sql: q.saved,
+        filePath: q.filePath ?? null,
         connectionId: q.connectionId ?? null,
         database: q.database ?? null,
     }));
@@ -655,6 +671,30 @@ export const useQuery = create<QueryState>()(
                 hasSelection: false,
                 readSelection: () => '',
                 messages: [],
+                fileError: null,
+                setFileError: (fileError) => set({ fileError }),
+                openQuery: (input) => {
+                    const from = currentQuery(get());
+                    const title = input.title ?? nextTitle(get().queries);
+                    const tab = {
+                        ...queryTab(title, from),
+                        sql: input.sql,
+                        saved: input.sql,
+                        filePath: input.filePath ?? null,
+                        connectionId: input.connectionId === undefined ? from.connectionId : input.connectionId,
+                        database: input.database === undefined ? from.database : input.database,
+                    };
+                    set((s) => ({ queries: [...s.queries, tab], currentQuery: tab.id, activeTab: tab.id }));
+                    return tab.id;
+                },
+                markFileSaved: (workspace, id, filePath, savedSql, title) =>
+                    set((s) => {
+                        const update = (queries: QueryTab[]) =>
+                            queries.map((q) => (q.id === id ? { ...q, filePath, saved: savedSql, ...(title ? { title } : {}) } : q));
+                        if (useUi.getState().workspace === workspace) return { queries: update(s.queries) };
+                        const parked = s.parked[workspace];
+                        return parked ? { parked: { ...s.parked, [workspace]: { ...parked, queries: update(parked.queries) } } } : {};
+                    }),
                 setSql: (sql) => updateQuery(get().currentQuery, { sql }),
                 setHasSelection: (hasSelection) => set({ hasSelection }),
                 setReadSelection: (readSelection) => set({ readSelection }),
@@ -667,19 +707,52 @@ export const useQuery = create<QueryState>()(
                     updateQuery(tab.id, { database, connectionId: connection?.id ?? tab.connectionId });
                 },
 
-                run: async () => {
+                run: async (sql) => {
                     const s = get();
                     if (s.tables.some((t) => t.id === s.activeTab)) return loadTable(s.activeTab);
 
-                    const { tab, connection, text } = target();
+                    const { tab, connection, text: selected } = target();
+                    const text = sql === undefined ? selected : sql.trim();
                     if (tab.runningSince !== null || !connection || !text) return;
                     const ui = useUi.getState();
+                    const workspaceId = ui.workspace;
                     if (ui.resultsTab === 'plan') ui.setResultsTab('results');
 
                     // By id: the user may switch tabs while it runs, the result still lands in this one
-                    updateQuery(tab.id, { runningSince: Date.now() });
+                    const startedAt = Date.now();
+                    updateQuery(tab.id, { runningSince: startedAt });
                     const run = { connectionId: connection.id, database: activeDatabase(connection, tab), sql: text };
                     const outcome = await executeScript(run.connectionId, run.sql, run.database);
+                    try {
+                        useHistory.getState().addEntry(
+                            outcome.ok
+                                ? {
+                                      sql: run.sql,
+                                      connectionId: run.connectionId,
+                                      connectionLabel: connection.label,
+                                      workspaceId,
+                                      database: run.database,
+                                      durationMs: Date.now() - startedAt,
+                                      rows: outcome.output.columns.length && !outcome.output.capped ? outcome.output.rowsAffected : null,
+                                      rowsAffected: outcome.output.columns.length ? null : outcome.output.rowsAffected,
+                                      status: 'success',
+                                  }
+                                : {
+                                      sql: run.sql,
+                                      connectionId: run.connectionId,
+                                      connectionLabel: connection.label,
+                                      workspaceId,
+                                      database: run.database,
+                                      durationMs: Date.now() - startedAt,
+                                      rows: null,
+                                      rowsAffected: null,
+                                      status: 'failure',
+                                      failureMessage: outcome.error,
+                                  },
+                        );
+                    } catch (error) {
+                        log(false, `Query ran, but its history could not be saved: ${errorMessage(error)}`);
+                    }
                     if (outcome.ok) markAccepted(run.sql);
                     updateQuery(tab.id, { runningSince: null, last: outcome, lastRun: run, serverSort: null });
                     void countCapped(tab.id, run, outcome, updateQuery);
@@ -741,7 +814,8 @@ export const useQuery = create<QueryState>()(
 
                 save: (id = get().currentQuery) => {
                     const tab = get().queries.find((q) => q.id === id);
-                    if (tab) updateQuery(id, { saved: tab.sql });
+                    if (tab && (tab.filePath !== null || isSavingSqlFile(id))) void saveSqlFile(id);
+                    else if (tab) updateQuery(id, { saved: tab.sql });
                 },
 
                 renameQuery: (id, title) => {
@@ -903,14 +977,26 @@ export const useQuery = create<QueryState>()(
                     else ids.forEach(get().closeTab);
                 },
                 finishClose: async (saveFirst) => {
-                    const { closing, queries, tables, save, saveEdits, closeTab } = get();
+                    const { closing, workspaceRevision } = get();
                     set({ closing: [] });
                     if (saveFirst === null) return;
-                    if (saveFirst) queries.filter((q) => closing.includes(q.id) && isDirty(q)).forEach((q) => save(q.id));
                     for (const id of closing) {
-                        const table = tables.find((t) => t.id === id);
-                        if (saveFirst && table && isDirty(table) && !(await saveEdits(id))) set({ activeTab: id });
-                        else closeTab(id);
+                        if (get().workspaceRevision !== workspaceRevision) return;
+                        const query = get().queries.find((q) => q.id === id);
+                        const table = get().tables.find((t) => t.id === id);
+                        if (saveFirst && query && isDirty(query)) {
+                            if (query.filePath !== null || isSavingSqlFile(id)) {
+                                if (!(await saveSqlFile(id))) return;
+                            } else get().save(id);
+                        }
+                        if (saveFirst && table && isDirty(table) && !(await get().saveEdits(id))) {
+                            if (get().workspaceRevision === workspaceRevision) set({ activeTab: id });
+                            return;
+                        }
+                        if (get().workspaceRevision !== workspaceRevision) return;
+                        const current = [...get().queries, ...get().tables].find((t) => t.id === id);
+                        if (saveFirst && current && isDirty(current)) return;
+                        get().closeTab(id);
                     }
                 },
 
@@ -953,6 +1039,7 @@ export const useQuery = create<QueryState>()(
                         return { queries: move(s.queries), tables: move(s.tables), graphs: move(s.graphs) };
                     }),
                 parked: {},
+                workspaceRevision: 0,
                 switchWorkspace: (id) => {
                     const from = useUi.getState().workspace;
                     if (id === from) return;
@@ -964,6 +1051,8 @@ export const useQuery = create<QueryState>()(
                     useUi.setState({ workspace: id, inspected: null });
                     set({
                         ...next,
+                        closing: [],
+                        workspaceRevision: s.workspaceRevision + 1,
                         parked: {
                             ...rest,
                             [from]: { queries: s.queries, tables: s.tables, graphs: s.graphs, currentQuery: s.currentQuery, activeTab: s.activeTab },

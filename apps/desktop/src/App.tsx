@@ -13,7 +13,6 @@ import { Rail } from '@/components/shell/Rail';
 import { Sidebar } from '@/components/shell/Sidebar';
 import { TopBar } from '@/components/shell/TopBar';
 import { Workspace } from '@/components/shell/Workspace';
-import { SchedulesPage } from '@/components/schedules/SchedulesPage';
 import { AuditLog } from '@/components/audit/AuditLog';
 import { SettingsPage } from '@/components/settings/SettingsPage';
 import { StatusDot } from '@/components/shell/StatusDot';
@@ -21,6 +20,7 @@ import { CreateLocalDialog } from '@/components/local/CreateLocalDialog';
 import { SchemaEditDialog } from '@/components/diagram/SchemaEditDialog';
 import { closedState, useConnections } from '@/stores/connections';
 import { useUi } from '@/stores/ui';
+import { useQuery } from '@/stores/query';
 import { clamp01, Enter, useSpring } from '@/lib/spring';
 import { cn, version } from '@/lib/utils';
 
@@ -166,6 +166,7 @@ function App() {
     if (right && right !== shown) setShown(right);
     const connections = useConnections((s) => s.connections);
     const failed = useConnections((s) => Object.values(s.closed).filter((c) => closedState(c) === 'failed').length);
+    const fileError = useQuery((s) => s.fileError);
     const status = connections.length === 0 ? 'No connection' : connections.length === 1 ? connections[0].label : `${connections.length} open`;
     // Saves panel sizes to localStorage so they come back on the next launch
     const layout = useDefaultLayout({ id: 'qc-workspace', panelIds, storage: localStorage });
@@ -207,6 +208,21 @@ function App() {
     return (
         <div className="flex h-full flex-col">
             <TopBar />
+            {fileError && (
+                <div
+                    role="alert"
+                    className="flex flex-none items-center gap-3 border-b border-danger/30 bg-danger-soft px-3 py-1.5 text-xs text-danger"
+                >
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere">{fileError}</span>
+                    <button
+                        type="button"
+                        className="flex-none rounded-sm px-1.5 py-1 font-medium hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-ring"
+                        onClick={() => useQuery.getState().setFileError(null)}
+                    >
+                        Dismiss
+                    </button>
+                </div>
+            )}
             <div className="flex min-h-0 flex-1">
                 <Rail />
                 <ResizablePanelGroup orientation="horizontal" groupRef={shared.group} defaultLayout={initialLayout} onLayoutChanged={onLayoutChanged}>
@@ -222,15 +238,7 @@ function App() {
                     </SidePanel>
                     <ResizablePanel id="main" elementRef={shared.main} minSize={360}>
                         {/* The audit log and settings take the whole area; every other view keeps the editor here */}
-                        {view === 'audit' ? (
-                            <AuditLog />
-                        ) : view === 'schedules' ? (
-                            <SchedulesPage />
-                        ) : view === 'settings' ? (
-                            <SettingsPage />
-                        ) : (
-                            <Workspace />
-                        )}
+                        {view === 'audit' ? <AuditLog /> : view === 'settings' ? <SettingsPage /> : <Workspace />}
                     </ResizablePanel>
                     <SidePanel
                         id="inspector"

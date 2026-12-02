@@ -11,9 +11,10 @@ import { useConnections } from '@/stores/connections';
 import { useInWorkspace } from '@/stores/ui';
 import { useQuery } from '@/stores/query';
 import { useLocal } from '@/stores/local';
+import { openSqlFile } from '@/stores/sql-files';
+import { PendingAction } from './PendingAction';
 import { cn, newQueryShortcut, runShortcut, shortcutLabel } from '@/lib/utils';
 import { ConnectDialog } from './ConnectDialog';
-import { PendingAction } from './PendingAction';
 import { SheetTabs } from './SheetTabs';
 
 // Monaco is most of the app's JavaScript; the welcome screen doesn't need it
@@ -22,7 +23,7 @@ const SqlEditor = lazy(() => import('@/components/workspace/SqlEditor'));
 const startActions = [
     { icon: Database, title: 'Connect to a database', detail: 'PostgreSQL, MySQL or SQLite.', connect: true },
     { icon: Server, title: 'Create a local database', detail: 'PostgreSQL, MySQL or MariaDB in Docker, or a SQLite file.', local: true },
-    { icon: FileUp, title: 'Open SQL file', detail: 'Open an existing .sql file. No connection needed.' },
+    { icon: FileUp, title: 'Open SQL file', detail: 'Open an existing .sql file. No connection needed.', file: true },
 ];
 
 const startActionClass = 'h-auto w-full items-start justify-start gap-3 px-3 py-2.5 text-left font-normal whitespace-normal';
@@ -39,7 +40,7 @@ function Welcome() {
                     QluePrint runs on this machine. Connections and drafts stay here, passwords go to your system’s credential store.
                 </p>
                 <ul className="mt-5 flex flex-col gap-1">
-                    {startActions.map(({ icon: Icon, title, detail, connect, local }) => {
+                    {startActions.map(({ icon: Icon, title, detail, connect, local, file }) => {
                         const content = (
                             <>
                                 <Icon className="mt-0.5 size-4 text-fg3" aria-hidden />
@@ -59,6 +60,10 @@ function Welcome() {
                                     </ConnectDialog>
                                 ) : local ? (
                                     <Button variant="ghost" className={startActionClass} onClick={() => setCreateOpen(true)}>
+                                        {content}
+                                    </Button>
+                                ) : file ? (
+                                    <Button variant="ghost" className={startActionClass} onClick={() => void openSqlFile()}>
                                         {content}
                                     </Button>
                                 ) : (

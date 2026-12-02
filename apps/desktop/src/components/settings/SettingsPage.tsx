@@ -10,6 +10,7 @@ import { SettingRow, SwitchRow } from '@/components/ui/setting-row';
 import { hasKeys, menus, motions, themes } from '@/components/shell/menu';
 import { checkForUpdates, useUpdates } from '@/stores/updates';
 import { useUi } from '@/stores/ui';
+import { useHistory } from '@/stores/history';
 import { motion as motionSetting } from '@/lib/spring';
 import { isTauri, shortcutLabel, version } from '@/lib/utils';
 
@@ -26,6 +27,12 @@ const anchor = (id: string) => `settings-${id}`;
 
 // Every menu item with a shortcut, under its menu's name
 const shortcuts = menus.map(({ label, entries }) => ({ label, items: entries.filter(hasKeys) })).filter((m) => m.items.length);
+const historyRetentionOptions = [
+    { value: '7', label: '7 days' },
+    { value: '30', label: '30 days' },
+    { value: '90', label: '90 days' },
+    { value: 'never', label: 'Never' },
+];
 
 function Section({ id, children }: { id: SectionId; children: ReactNode }) {
     const heading = useId();
@@ -100,6 +107,8 @@ export function SettingsPage() {
     const checkUpdates = useUi((s) => s.checkUpdates);
     const section = useUi((s) => s.settingsSection);
     const checking = useUpdates((s) => s.checking);
+    const retentionDays = useHistory((s) => s.retentionDays);
+    const setRetentionDays = useHistory((s) => s.setRetentionDays);
 
     // A section asked for from the sidebar or the Help menu: scrolled to once it has rendered, then cleared
     useEffect(() => {
@@ -154,14 +163,11 @@ export function SettingsPage() {
                     <SwitchRow
                         id="settings-start-at-login"
                         label="Start at login"
-                        description="Opens QluePrint hidden in the tray, so scheduled queries run without you launching it."
+                        description="Opens QluePrint hidden in the tray when you sign in."
                         checked={atLogin ?? false}
                         disabled={!isTauri || atLogin === null}
                         onCheckedChange={toggleLogin}
                     />
-                    <p className="text-xs text-fg3">
-                        While any schedule is enabled, closing the window keeps QluePrint running in the tray. Quit from the tray menu to stop it.
-                    </p>
                 </Section>
 
                 <Section id="updates">
@@ -226,6 +232,14 @@ export function SettingsPage() {
                         label="Audit log"
                         description="Every connection and statement the app ran, chained by hash."
                         path={paths?.audit ?? null}
+                    />
+                    <SelectRow
+                        id="settings-history-retention"
+                        label="Query history retention"
+                        description="Older entries are removed when they expire or when you shorten this period."
+                        value={retentionDays === null ? 'never' : String(retentionDays)}
+                        options={historyRetentionOptions}
+                        onChange={(value) => setRetentionDays(value === 'never' ? null : Number(value))}
                     />
                 </Section>
             </div>

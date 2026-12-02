@@ -3,7 +3,11 @@ import { persist } from 'zustand/middleware';
 import { motion, setMotion, type Motion } from '@/lib/spring';
 
 export type Theme = 'light' | 'dark' | 'system';
-export type View = 'workspace' | 'connections' | 'servers' | 'queries' | 'history' | 'schedules' | 'audit' | 'settings';
+export type View = 'workspace' | 'connections' | 'servers' | 'queries' | 'history' | 'audit' | 'settings';
+
+function isView(value: unknown): value is View {
+    return typeof value === 'string' && ['workspace', 'connections', 'servers', 'queries', 'history', 'audit', 'settings'].includes(value);
+}
 
 /** The table the inspector shows: picked with a single click in the explorer */
 export type ResultsTab = 'results' | 'messages' | 'plan';
@@ -153,6 +157,14 @@ export const useUi = create<UiState>()(
                 placement,
                 lookupLabels,
             }),
+            merge: (persisted, current) => {
+                const saved = persisted as Partial<UiState>;
+                return {
+                    ...current,
+                    ...saved,
+                    view: isView(saved.view) ? saved.view : current.view,
+                };
+            },
         },
     ),
 );

@@ -40,7 +40,14 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 
 - Monaco editor with schema-aware autocomplete, diagnostics and formatting.
 - Several query tabs, each with its own connection and database.
+- Open and save `.sql` files from the File menu or the welcome screen.
 - Explain and Explain Analyze with a readable plan.
+
+**Query history**
+
+- Search and filter past queries by text, connection, date, status and duration.
+- Inspect execution details, copy or rerun a query, or open it in a new tab.
+- Clear history with confirmation and configure how long it is retained.
 
 **Results and data**
 
@@ -54,11 +61,6 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 - Edit a table’s structure from the graph, the table inspector or a table’s grid: add, rename and drop columns, add and drop indexes, link a column to another table, and create and drop tables.
 - Changes wait in the Changes panel as the exact SQL, and nothing runs until you apply them.
 
-**Schedules**
-
-- Run a query on a timer, with each schedule’s last runs shown.
-- Closing the window keeps QluePrint running in the tray while a schedule is enabled. You can also start it at login, hidden in the tray (Settings › Background).
-
 **Local servers**
 
 - Create a PostgreSQL, MySQL or MariaDB server in Docker, or a SQLite file, with its connection set up for you. Start, stop and inspect logs from the app.
@@ -67,9 +69,10 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 
 - A tamper-evident audit log of everything the app ran against your databases, kept on your machine.
 - Light and dark themes, full keyboard navigation and accessible contrast.
+- Start QluePrint at login, hidden in the tray.
 - Updates itself: when a new release is out, install it from the top bar. The update window shows what’s new in that version and the download progress, and a What’s new window opens after you update.
 
-Not built yet: MongoDB and Redis support, a saved query library, the query history view and team collaboration. See the [product spec](docs/product-spec.md) for what’s planned.
+Not built yet: MongoDB and Redis support, a saved query library and team collaboration. See the [product spec](docs/product-spec.md) for what’s planned.
 
 ## Install
 

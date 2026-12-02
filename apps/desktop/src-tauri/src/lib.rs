@@ -1,6 +1,6 @@
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 #[cfg(not(dev))]
 use tauri::{Url, ipc::CapabilityBuilder};
 use tauri_specta::{ErrorHandlingMode, collect_commands, collect_events};
@@ -25,7 +25,6 @@ mod mssql;
 mod plan;
 mod query;
 mod saved;
-mod scheduler;
 
 /// Every command the UI can call. Adding one here also puts it in src/bindings.ts.
 /// New commands also need an entry in build.rs and permissions/app.toml.
@@ -71,10 +70,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             local::remove_local_database,
             local::delete_local_database_data,
             local::list_local_instances,
-            scheduler::list_schedules,
-            scheduler::save_schedule,
-            scheduler::delete_schedule,
-            scheduler::run_schedule_now,
         ])
         // Provisioning progress for "Create local database"
         .events(collect_events![local::LocalProgress])
@@ -97,7 +92,7 @@ fn show_main(app: &AppHandle) {
     }
 }
 
-/// The tray icon that keeps scheduled queries reachable while the window is hidden.
+/// The tray icon provides access to the app while it is hidden.
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = MenuBuilder::new(app)
         .item(&MenuItemBuilder::with_id("show", "Show QluePrint").build(app)?)
@@ -169,9 +164,7 @@ pub fn run() {
                 &data_dir,
             )));
             app.manage(saved::Saved::load(data_dir.clone()));
-            app.manage(scheduler::Schedules::load(data_dir.clone()));
             app.manage(local::Local::load(data_dir));
-            scheduler::start(app.handle().clone());
 
             #[cfg(dev)]
             let url = WebviewUrl::App(std::path::PathBuf::from("/"));
@@ -194,6 +187,10 @@ pub fn run() {
                         .permission("window-controls")
                         .permission("updater:default")
                         .permission("process:allow-restart")
+                        .permission("dialog:allow-open")
+                        .permission("dialog:allow-save")
+                        .permission("fs:allow-read-text-file")
+                        .permission("fs:allow-write-text-file")
                         .permission("autostart:allow-enable")
                         .permission("autostart:allow-disable")
                         .permission("autostart:allow-is-enabled"),
@@ -219,16 +216,6 @@ pub fn run() {
             Ok(())
         })
         .manage(db::Connections::default())
-        .on_window_event(|window, event| {
-            // With a schedule enabled, closing hides the window and the app keeps running: Quit is in the tray
-            if let WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == "main"
-                && window.state::<scheduler::Schedules>().any_enabled()
-            {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-        })
         .invoke_handler(invoke_handler)
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

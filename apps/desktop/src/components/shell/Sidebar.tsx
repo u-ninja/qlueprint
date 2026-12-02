@@ -6,23 +6,23 @@ import { ConnectDialog } from './ConnectDialog';
 import { Explorer } from './Explorer';
 import { views } from './Rail';
 import { LocalServers } from '@/components/local/LocalServers';
+import { HistorySidebar } from '@/components/shell/HistorySidebar';
 import { useLocal } from '@/stores/local';
 import { cn } from '@/lib/utils';
 import { settingsSections } from '@/components/settings/SettingsPage';
 
-const emptyText: Record<View, string> = {
+const emptyText: Partial<Record<View, string>> = {
     workspace: 'No connections yet. Connect to a database or create a local one to see it here.',
     connections: 'No saved connections.',
     servers: '',
     queries: 'No saved queries.',
-    history: 'No queries run yet.',
     settings: '',
-    schedules: 'Queries that run on a timer while QluePrint is running. Each keeps its last runs.',
     audit: 'Every connection and query, recorded on this machine. Passwords and result rows are never written to it, and each entry is chained by hash, so an edited log fails the integrity check.',
 };
 
 export function Sidebar() {
     const view = useUi((s) => s.view);
+    const workspaceId = useUi((s) => s.workspace);
     const title = views.find((v) => v.value === view)?.label;
     const inWorkspace = useInWorkspace();
     const savedCount = useConnections((s) => s.saved.filter((c) => inWorkspace(c.id)).length);
@@ -39,6 +39,7 @@ export function Sidebar() {
             </h2>
             {showExplorer && <Explorer />}
             {view === 'servers' && <LocalServers />}
+            {view === 'history' && <HistorySidebar key={workspaceId} />}
             {view === 'settings' && (
                 <nav aria-label="Settings sections" className="flex flex-col gap-0.5 px-2">
                     {settingsSections.map((s) => (
@@ -57,10 +58,10 @@ export function Sidebar() {
                 className={cn(
                     'flex flex-col gap-3 px-3.5 py-3',
                     showExplorer && 'mt-2 border-t border-border-soft',
-                    (view === 'servers' || view === 'settings') && 'hidden',
+                    (view === 'servers' || view === 'settings' || view === 'history') && 'hidden',
                 )}
             >
-                {!showExplorer && <p className="text-fg3">{emptyText[view]}</p>}
+                {!showExplorer && emptyText[view] && <p className="text-fg3">{emptyText[view]}</p>}
                 {listsConnections && (
                     <div className="flex flex-col items-start gap-1.5">
                         <ConnectDialog>
