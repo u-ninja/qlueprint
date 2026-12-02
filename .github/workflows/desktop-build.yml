@@ -73,12 +73,13 @@ jobs:
 
             - uses: tauri-apps/tauri-action@v0
               id: tauri
-              env:
+              continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
+              env: &tauri-env
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   # Signs the updater bundles; the app checks them against the pubkey in tauri.conf.json
                   TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
                   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-              with:
+              with: &tauri-options
                   projectPath: apps/desktop
                   # Only a tag publishes; a manual run leaves the release fields empty and just builds
                   tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
@@ -91,6 +92,13 @@ jobs:
                       macOS: the app is not notarized yet. On first launch, open System Settings → Privacy & Security and click **Open Anyway** (macOS 15+), or right-click the app and choose **Open**.
                       Windows: SmartScreen may warn about an unknown publisher; click **More info → Run anyway**.
                   releaseDraft: false
+
+            # The action does not retry release lookup failures, such as a transient GitHub API timeout.
+            - name: Retry failed tag build and release
+              if: ${{ startsWith(github.ref, 'refs/tags/') && steps.tauri.outcome == 'failure' }}
+              uses: tauri-apps/tauri-action@v0
+              env: *tauri-env
+              with: *tauri-options
 
             - name: Keep the installers (manual runs)
               if: ${{ !startsWith(github.ref, 'refs/tags/') }}
