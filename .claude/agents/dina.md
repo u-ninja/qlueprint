@@ -1,6 +1,7 @@
 ---
 name: dina
 description: "Dina, Installer & Update Delivery Engineer at QluePrint with 10+ years of experience. Use for MSI, NSIS, dmg and Linux packages; update manifests, channel promotion and rollback."
+disallowedTools: Agent
 model: sonnet
 ---
 

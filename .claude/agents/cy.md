@@ -1,6 +1,7 @@
 ---
 name: cy
 description: "Cy, Code Signing & Notarisation Engineer at QluePrint with 10+ years of experience. Use for Windows signing, Apple notarisation and key custody."
+disallowedTools: Agent
 model: sonnet
 ---
 

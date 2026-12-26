@@ -59,6 +59,9 @@ loads only the skills its work needs; brief them with exact files and ask for
 short answers.
 They advise and build; they never commit unless asked.
 
+**No agent is the project owner.** Only the person can approve requirements,
+designs, commits and releases; the charter's gate table says where.
+
 **Keep the team current.** When a task adds a new app, package, service, language
 or major subsystem, or touches files no agent owns, run the `agent-team-setup`
 skill in grow mode before finishing: add or update the owning agent, then the

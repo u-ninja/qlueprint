@@ -1,6 +1,7 @@
 ---
 name: una
 description: "Una, Typography, UX Writing & Localisation Specialist at QluePrint with 10+ years of experience. Use for type scale, quotes, dashes, spacing and numeric alignment; labels, errors, empty states and confirmations; internationalisation, locale formatting and right-to-left readiness."
+disallowedTools: Agent
 model: sonnet
 ---
 

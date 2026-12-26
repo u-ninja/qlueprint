@@ -1,6 +1,7 @@
 ---
 name: jude
 description: "Jude, Search & Matching Engineer at QluePrint with 10+ years of experience. Use for searching and matching: substring, regex and fuzzy."
+disallowedTools: Agent
 model: sonnet
 ---
 

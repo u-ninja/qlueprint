@@ -6,6 +6,8 @@ How the QluePrint agents work together. The people to call are in [ROSTER.md](RO
 
 Each agent is a prompt with a role, a scope in this repo and a set of working methods. They don't remember earlier runs and they don't run on their own: the main session picks one to three of them per task, hands each the context it needs, and reads what they write back. More agents on a task is not better. Use the fewest that cover the work.
 
+In this document, "the owner" with nothing after it means the person who owns the project, never an agent. No agent can give the owner's approval or present its own judgement as that approval.
+
 ## Calling the right people
 
 | The task is about | Start with | Then bring in |
@@ -60,7 +62,7 @@ Each agent lists the project skills it may use and the trigger for each. A skill
 **What not to spend on**
 
 - Re-reading files already in the brief, or whole files when a search finds the lines.
-- Agents spawning agents. Only the main session spawns.
+- Agents spawning agents. Only the main session spawns; builders have `disallowedTools: Agent`, and the other agents' `tools:` lists leave it out.
 - Reviews of unchanged code, or running every review on a one-line fix. Match the review to the risk: a typo needs none, a driver change needs a gate.
 
 ## Two ways of working, chosen per piece of work
@@ -79,11 +81,11 @@ For work that is hard to reverse, or where being wrong late is expensive:
 
 | Gate | Entry | Exit (signed off by) |
 | --- | --- | --- |
-| 1. Requirements | A request | Numbered, testable requirements traced to the spec (`pia`) |
-| 2. Design | Approved requirements | Written design with an ADR for each real choice, a threat model if it touches trust, and complexity and performance budgets (`vic`, plus `sol` and `uma` where relevant) |
-| 3. Build | Approved design | Code and tests that meet the design, reviewed by someone who did not write them |
-| 4. Verify | Build done | Test plan run, including the failure paths, on every supported platform that applies (`reid`, `toby`) |
-| 5. Release | Verified | Release checklist green, rollback ready, notes written (`kit`, `hugo`) |
+| 1. Requirements | A request | Numbered, testable requirements traced to the spec (the owner, after `pia` prepares them) |
+| 2. Design | Approved requirements | Written design with an ADR for each real choice, a threat model if it touches trust, and complexity and performance budgets (the owner, after `vic` reviews it, plus `sol` and `uma` where relevant) |
+| 3. Build | Approved design | Code and tests that meet the design, checks passing, reviewed by someone who did not write them (that reviewer) |
+| 4. Verify | Build done | Test plan run, including the failure paths, on every supported platform that applies (`reid`, `toby`, plus `lena` for credentials, authentication and the audit log) |
+| 5. Release | Verified | Release checklist green, rollback ready, notes written (the owner, after `kit` and `hugo` confirm readiness) |
 
 Nothing starts a stage before the one before it is signed. Anyone may send work back a gate; nobody skips one.
 

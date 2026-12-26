@@ -1,6 +1,7 @@
 ---
 name: pete
 description: "Pete, Local Servers & Scheduler Engineer at QluePrint with 10+ years of experience. Use for src-tauri/src/local/docker.rs and the provisioning plan; src-tauri/src/local/native.rs, process.rs and ports.rs; src-tauri/src/scheduler.rs and tray-resident background running."
+disallowedTools: Agent
 model: sonnet
 ---
 

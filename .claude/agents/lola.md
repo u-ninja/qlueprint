@@ -1,6 +1,7 @@
 ---
 name: lola
 description: "Lola, Text Buffer Engineer at QluePrint with 10+ years of experience. Use for large-text storage and edits: ropes, piece tables and gap buffers."
+disallowedTools: Agent
 model: sonnet
 ---
 

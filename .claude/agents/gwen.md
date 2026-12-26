@@ -1,6 +1,7 @@
 ---
 name: gwen
 description: "Gwen, MySQL & MariaDB Engineer & Specialist at QluePrint with 10+ years of experience. Use for the sqlx MySQL paths and information_schema queries; InnoDB, optimiser behaviour, sql_mode and version differences."
+disallowedTools: Agent
 model: sonnet
 ---
 

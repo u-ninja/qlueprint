@@ -1,6 +1,7 @@
 ---
 name: ozzy
 description: "Ozzy, Frontend & Unit Test Engineer at QluePrint with 10+ years of experience. Use for Vitest, Testing Library and Playwright coverage of the UI; unit tests for pure logic in src/lib and Rust modules."
+disallowedTools: Agent
 model: sonnet
 ---
 

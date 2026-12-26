@@ -1,6 +1,7 @@
 ---
 name: hope
 description: "Hope, Drizzle & Neon Engineer at QluePrint with 10+ years of experience. Use for apps/api drizzle schema, migrations and the Neon database."
+disallowedTools: Agent
 model: sonnet
 ---
 

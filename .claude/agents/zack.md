@@ -1,6 +1,7 @@
 ---
 name: zack
 description: "Zack, Accessibility Lead at QluePrint with 10+ years of experience. Use for contrast, target sizes, focus order and reduced-motion in designs before build; semantic markup, focus, roles and screen-reader behaviour across the UI; automated and manual accessibility checks."
+disallowedTools: Agent
 model: sonnet
 ---
 

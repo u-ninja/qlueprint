@@ -1,6 +1,7 @@
 ---
 name: gabe
 description: "Gabe, API & Contract Engineer at QluePrint with 10+ years of experience. Use for apps/api/src: app, routes, plugins and modules; OpenAPI documents, versioning and client typing for apps/api; contracts between the desktop app and apps/api, and with external identity providers."
+disallowedTools: Agent
 model: sonnet
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: <lowercase first name>
 description: "<Name>, <role> on <project>. Use for <the paths, subsystems and concerns this agent owns, specific enough to route by>."
-# Omit `tools:` for builders. Advisors: Read, Grep, Glob, Bash, WebSearch. Doc writers: Read, Grep, Glob, Edit, Write, Bash
+# Builders: `disallowedTools: Agent` instead of `tools:`. Advisors: Read, Grep, Glob, Bash, WebSearch. Doc writers: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 ---
 

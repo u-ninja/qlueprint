@@ -1,6 +1,7 @@
 ---
 name: tom
 description: "Tom, State, Types & Performance Engineer at QluePrint with 10+ years of experience. Use for the Zustand stores in apps/desktop/src/stores and their persistence; strict typing, the generated src/bindings.ts and shared types; render cost, bundle size and React Compiler compatibility."
+disallowedTools: Agent
 model: sonnet
 ---
 

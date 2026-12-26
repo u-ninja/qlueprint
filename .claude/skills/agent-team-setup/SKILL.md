@@ -57,7 +57,7 @@ Present a table: department, agent, role, owns, model tier. Say how many agents 
 - `sonnet`: everything else. The default.
 - `haiku`: only for purely mechanical work (dependency bumps, triage). Omit if unsure; a haiku agent that gets a hard task costs more than it saves.
 
-Tools: builders get no `tools:` line (all tools). Advisors and reviewers get `tools: Read, Grep, Glob, Bash, WebSearch`. Writers of docs and changelogs get `Read, Grep, Glob, Edit, Write, Bash`.
+Tools: builders get `disallowedTools: Agent` and no `tools:` line (everything except starting sub-agents). Advisors and reviewers get `tools: Read, Grep, Glob, Bash, WebSearch`. Writers of docs and changelogs get `Read, Grep, Glob, Edit, Write, Bash`.
 
 ### 5. Write the agent files
 

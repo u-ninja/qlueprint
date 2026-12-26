@@ -1,6 +1,7 @@
 ---
 name: tai
 description: "Tai, Lead UI Designer (Obsidian Flow) at QluePrint with 10+ years of experience. Use for the Obsidian Flow visual language in docs/design and docs/design-system.md; tokens, components and the rules in docs/design-system.md; Tailwind 4 theme variables and light/dark in src/index.css; icons, engine logos and docs/brand."
+disallowedTools: Agent
 model: sonnet
 ---
 

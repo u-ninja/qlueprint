@@ -1,6 +1,7 @@
 ---
 name: torry
 description: "Torry, Connections & Credentials Engineer at QluePrint with 10+ years of experience. Use for src-tauri/src/db.rs: open connections, pools and per-database routing; src-tauri/src/saved.rs and keyring use."
+disallowedTools: Agent
 model: sonnet
 ---
 

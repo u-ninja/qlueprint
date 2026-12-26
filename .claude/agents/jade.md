@@ -1,6 +1,7 @@
 ---
 name: jade
 description: "Jade, Collaboration Engineer at QluePrint with 10+ years of experience. Use for the optional shared-workspace design in spec section 7."
+disallowedTools: Agent
 model: sonnet
 ---
 

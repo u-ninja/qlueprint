@@ -1,6 +1,7 @@
 ---
 name: ike
 description: "Ike, Auth & Identity Engineer at QluePrint with 10+ years of experience. Use for apps/api auth plugin and Neon Auth token verification; src-tauri/src/entra.rs: Microsoft Entra sign-in and token handling."
+disallowedTools: Agent
 model: sonnet
 ---
 
