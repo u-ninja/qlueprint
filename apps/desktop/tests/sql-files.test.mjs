@@ -19,7 +19,7 @@ const mocks = {
     '@tauri-apps/plugin-fs':
         'export const readTextFile = (...args) => globalThis.fileMocks.read(...args); export const writeTextFile = (...args) => globalThis.fileMocks.write(...args);',
     '@/lib/utils': 'export const isTauri = true; export const count = () => "";',
-    '@/bindings': 'export const commands = { runQuery: (...args) => globalThis.queryMock(...args) };',
+    '@/bindings': 'export const commands = { runQuery: (_runId, ...args) => globalThis.queryMock(...args) };',
     './connections':
         'export const errorMessage = (e) => String(e); export const useConnections = { getState: () => ({ saved: [], connections: globalThis.connectionMocks ?? [] }) };',
     '@/stores/connections': 'export const errorMessage = (e) => String(e);',
