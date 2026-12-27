@@ -1,6 +1,6 @@
 # SSH tunnels: design
 
-**Status:** waiting for the owner. Nothing is built. The three questions are at the end.
+**Status:** approved by the owner on 2026-12-27, with yes to all three decisions at the end.
 
 Mode: gated. Sources were read, but nothing was compiled. `russh:` = 0.67.1 source, `sqlx-*:` = 0.9.0.
 

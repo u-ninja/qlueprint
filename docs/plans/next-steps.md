@@ -30,10 +30,10 @@ The owner approved this order: finish the missing basics, then the website, then
 - [ ] Check that saving writes only what was edited, on PostgreSQL and MySQL.
 - [ ] Show the owner pictures before calling it done.
 
-### SSH tunnels: designed, waiting for the owner
+### SSH tunnels: design approved
 
-- [ ] The owner answers the three questions at the end of [ssh-tunnels.md](ssh-tunnels.md).
-- [ ] Then `torry` builds it and `lena` checks it.
+- [x] The owner approved [ssh-tunnels.md](ssh-tunnels.md), with yes to all three decisions.
+- [ ] `torry` builds it, then `lena` checks it.
 
 ### CSV import: not started
 
