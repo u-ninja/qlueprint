@@ -2,6 +2,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react';
 import { Copy, RefreshCw } from 'lucide-react';
 import { commands, type LocalPlan, type Os, type Template } from '@/bindings';
 import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -10,16 +11,6 @@ import { cn } from '@/lib/utils';
 import { toRequest, type Draft } from './CreateLocalDialog';
 import { generatePassword } from './stages';
 import { StepFrame, mono } from './StepFrame';
-
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: ReactNode; children: ReactNode }) {
-    return (
-        <div className="grid gap-1.5">
-            <Label htmlFor={id}>{label}</Label>
-            {children}
-            {hint && <p className="text-xs text-fg3">{hint}</p>}
-        </div>
-    );
-}
 
 function TextField({ id, label, hint, ...props }: { id: string; label: string; hint?: ReactNode } & ComponentProps<typeof Input>) {
     return (

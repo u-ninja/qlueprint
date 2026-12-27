@@ -52,6 +52,8 @@ type ConnectionsState = {
     /** Re-lists one other Postgres database's schemas, or (no database, or its own) the whole connection */
     refresh: (id: string, database?: string) => Promise<void>;
     rename: (savedId: string, label: string) => Promise<void>;
+    /** Turns on “Show all databases” for a saved connection, reopens it and lists it again */
+    showAllDatabases: (savedId: string) => Promise<void>;
     /** Saves new settings and name for a saved connection (empty password: keep the saved one) and reopens it */
     update: (savedId: string, request: ConnectRequest, label: string) => Promise<void>;
 };
@@ -177,6 +179,10 @@ export const useConnections = create<ConnectionsState>()((set, get) => {
                 saved: s.saved.map((c) => (c.id === savedId ? saved : c)),
                 connections: s.connections.map((c) => (c.savedId === savedId ? { ...c, label: saved.label } : c)),
             }));
+        },
+
+        showAllDatabases: async (savedId) => {
+            await get().add(await commands.showAllDatabases(savedId));
         },
 
         update: async (savedId, request, label) => {

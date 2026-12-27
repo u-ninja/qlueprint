@@ -402,6 +402,22 @@ impl Open {
         self.other(database, open).await
     }
 
+    /// Closes this app's pool for another `database`, ahead of renaming or dropping it; fine
+    /// if none is open. The connection's own database is refused.
+    pub(crate) async fn close_other(&self, database: &str) -> Result<(), CommandError> {
+        if database == self.database {
+            return Err(invalid(
+                "This connection is using that database, so it can’t be renamed or dropped.",
+            ));
+        }
+        // Bound first, so the lock is released before the await
+        let pool = self.others().remove(database);
+        if let Some(pool) = pool {
+            pool.close().await;
+        }
+        Ok(())
+    }
+
     /// Closes the main pool and every other database's pool.
     pub(crate) async fn close(self) {
         let others: Vec<Pool> = self.others().drain().map(|(_, pool)| pool).collect();
@@ -828,6 +844,18 @@ pub async fn disconnect(
     Ok(())
 }
 
+/// Closes this app's connections to another database (see `Open::close_other`), never anyone
+/// else's.
+#[tauri::command]
+#[specta::specta]
+pub async fn close_database(
+    id: String,
+    database: String,
+    connections: State<'_, Connections>,
+) -> Result<(), CommandError> {
+    connections.get(&id)?.close_other(&database).await
+}
+
 /// Every schema with its tables and views, sorted by name, in one round trip. `database`
 /// (Postgres only) is another database on the same server; its pool opens on first use.
 /// MySQL lists its databases as schemas: only the saved one unless "Show all databases" is on.
@@ -1075,6 +1103,27 @@ mod tests {
         assert_eq!(open("shop", false).await.scope(), Some("shop"));
         assert_eq!(open("shop", true).await.scope(), None);
         assert_eq!(open("", false).await.scope(), None);
+    }
+
+    /// Before a rename or drop: only that database's pool closes. SQLite pools stand in.
+    #[tokio::test]
+    async fn closes_only_the_named_database() {
+        let pool = || async { SqlitePool::connect("sqlite::memory:").await.unwrap() };
+        let (main, a, b) = (pool().await, pool().await, pool().await);
+        let open = Open::new(Pool::Sqlite(main.clone()), "shop".into(), true, None);
+        for (name, pool) in [("a", &a), ("b", &b)] {
+            let pool = Pool::Sqlite(pool.clone());
+            open.other(name, async { Ok(pool) }).await.unwrap();
+        }
+
+        // Through a clone, as the command gets one from `Connections`
+        open.clone().close_other("a").await.unwrap();
+        assert!(a.is_closed() && !b.is_closed() && !main.is_closed());
+        assert!(!open.others().contains_key("a") && open.others().contains_key("b"));
+        open.close_other("missing").await.unwrap();
+        let own = open.close_other("shop").await.unwrap_err();
+        assert!(matches!(own.code, ErrorCode::InvalidInput));
+        assert!(!main.is_closed());
     }
 
     #[tokio::test]

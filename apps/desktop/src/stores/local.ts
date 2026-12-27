@@ -32,7 +32,9 @@ export const statusLabel: Record<InstanceStatus, string> = {
 type LocalState = {
     /** The "Create local database" dialog */
     createOpen: boolean;
-    setCreateOpen: (open: boolean) => void;
+    /** Set to open the dialog straight on a new SQLite file */
+    createSqlite: boolean;
+    setCreateOpen: (open: boolean, sqlite?: boolean) => void;
     instances: LocalInstance[];
     loading: boolean;
     error: string | null;
@@ -73,7 +75,8 @@ export const useLocal = create<LocalState>()((set, get) => {
 
     return {
         createOpen: false,
-        setCreateOpen: (createOpen) => set({ createOpen }),
+        createSqlite: false,
+        setCreateOpen: (createOpen, createSqlite = false) => set({ createOpen, createSqlite }),
         instances: [],
         loading: false,
         error: null,

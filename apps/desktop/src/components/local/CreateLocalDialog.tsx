@@ -82,7 +82,16 @@ function Wizard({ onBusy }: { onBusy: (busy: boolean) => void }) {
     const [loadError, setLoadError] = useState('');
 
     useEffect(() => {
-        commands.localDatabaseTemplates().then(setTemplates, (e) => setLoadError(errorMessage(e)));
+        commands.localDatabaseTemplates().then(
+            (list) => {
+                setTemplates(list);
+                const sqlite = useLocal.getState().createSqlite && list.find((t) => t.engine === 'sqlite');
+                if (!sqlite) return;
+                setDraft(draftFor(sqlite, 'file'));
+                setStep('configure');
+            },
+            (e) => setLoadError(errorMessage(e)),
+        );
     }, []);
 
     async function discover() {

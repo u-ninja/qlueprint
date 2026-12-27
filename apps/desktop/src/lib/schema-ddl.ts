@@ -17,6 +17,7 @@ export type NewColumn = {
 export type SchemaChange =
     | { op: 'createTable'; table: string; columns: NewColumn[] }
     | { op: 'dropTable'; table: string }
+    | { op: 'emptyTable'; table: string }
     | { op: 'renameTable'; table: string; to: string }
     | { op: 'addColumn'; table: string; column: NewColumn }
     | { op: 'renameColumn'; table: string; column: string; to: string }
@@ -62,6 +63,9 @@ export function changeSql(kind: Kind, schema: string, change: SchemaChange): str
         }
         case 'dropTable':
             return `DROP TABLE ${qualified(kind, schema, change.table)}`;
+        case 'emptyTable':
+            // SQLite has no TRUNCATE
+            return `${kind === 'sqlite' ? 'DELETE FROM' : 'TRUNCATE TABLE'} ${qualified(kind, schema, change.table)}`;
         case 'renameTable':
             if (kind === 'mysql') return `RENAME TABLE ${qualified(kind, schema, change.table)} TO ${qualified(kind, schema, change.to)}`;
             if (kind === 'mssql') return `EXEC sp_rename ${literal(`${q(schema)}.${q(change.table)}`, kind)}, ${literal(change.to, kind)}, 'OBJECT'`;
@@ -101,6 +105,8 @@ export function describeChange(change: SchemaChange): string {
             return `Create table ${change.table}`;
         case 'dropTable':
             return `Drop table ${change.table}`;
+        case 'emptyTable':
+            return `Empty table ${change.table}`;
         case 'renameTable':
             return `Rename table ${change.table} to ${change.to}`;
         case 'addColumn':
@@ -121,7 +127,7 @@ export function describeChange(change: SchemaChange): string {
 }
 
 /** Removes data for good: the review asks once more before running these */
-export const destroysData = (change: SchemaChange) => change.op === 'dropTable' || change.op === 'dropColumn';
+export const destroysData = (change: SchemaChange) => change.op === 'dropTable' || change.op === 'emptyTable' || change.op === 'dropColumn';
 
 /** A name for a new foreign key, unique enough per column: `orders_user_id_fkey` */
 export const foreignKeyName = (table: string, column: string) => `${table}_${column}_fkey`;

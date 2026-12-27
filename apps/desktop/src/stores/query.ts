@@ -6,6 +6,7 @@ import { errorMessage, useConnections, type Connection } from './connections';
 import { filterSql, type ColumnFilter } from '@/lib/column-filter';
 import { quoteName, sqlValue } from '@/lib/sql-quote';
 import { tableKey } from '@/lib/table-details';
+import { within } from '@/lib/schema-graph';
 import { sourceTable } from '@/lib/columns';
 import { rowsAsInsert } from '@/lib/row-copy';
 import { markAccepted, splitStatements } from '@/lib/sql-lint';
@@ -184,6 +185,9 @@ type QueryState = {
     /** Shows the tables connected to `table` in a graph tab too */
     expandGraph: (id: string, table: string) => void;
     closeTab: (id: string) => void;
+    /** After a database (or one schema of it) is renamed or dropped: closes its table and graph tabs and,
+     * for a whole database, moves its query tabs to the connection's own */
+    retarget: (connectionId: string, database: string, schema?: string) => void;
     /** Tabs waiting on "Save changes?" before they close */
     closing: string[];
     /** Closes tabs, first asking about unsaved changes when any have them */
@@ -1016,6 +1020,31 @@ export const useQuery = create<QueryState>()(
                             : (queries[Math.min(i, queries.length - 1)]?.id ?? '');
                         return { queries, tables, graphs, activeTab, currentQuery: queries.some((q) => q.id === activeTab) ? activeTab : current };
                     }),
+
+                retarget: (connectionId, database, schema) => {
+                    const gone = (t: TableTab | GraphTab) => within(t, connectionId, database, schema);
+                    const move = (q: QueryTab): QueryTab => {
+                        if (schema !== undefined || q.connectionId !== connectionId) return q;
+                        // What produced the last result can't be run again there
+                        const lastRun = q.lastRun?.database === database ? null : q.lastRun;
+                        return { ...q, database: q.database === database ? null : q.database, lastRun };
+                    };
+                    for (const t of [...get().tables, ...get().graphs]) if (gone(t)) get().closeTab(t.id);
+                    set((s) => ({
+                        queries: s.queries.map(move),
+                        parked: Object.fromEntries(
+                            Object.entries(s.parked).map(([id, p]) => {
+                                const queries = p.queries.map(move);
+                                const tables = p.tables.filter((t) => !gone(t));
+                                const graphs = p.graphs.filter((g) => !gone(g));
+                                const kept = [...queries, ...tables, ...graphs].some((t) => t.id === p.activeTab);
+                                return [id, { ...p, queries, tables, graphs, activeTab: kept ? p.activeTab : p.currentQuery }];
+                            }),
+                        ),
+                    }));
+                    const shown = useUi.getState().inspected;
+                    if (shown && within(shown, connectionId, database, schema)) useUi.setState({ inspected: null });
+                },
 
                 explainTable: async (id, analyze = false) => {
                     const tab = get().tables.find((t) => t.id === id);

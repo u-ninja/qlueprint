@@ -585,6 +585,44 @@ pub(crate) async fn update(
     Ok(entry)
 }
 
+/// Turns on "Show all databases" for a saved connection and reopens it, keeping the stored
+/// password. Like `update_saved`, nothing changes if it doesn't reopen.
+#[tauri::command]
+#[specta::specta]
+pub async fn show_all_databases(
+    id: String,
+    saved: State<'_, Saved>,
+    connections: State<'_, Connections>,
+    audit: State<'_, Audit>,
+) -> Result<SavedConnection, CommandError> {
+    show_all(&id, &saved, &connections, &audit).await
+}
+
+/// `show_all_databases` without Tauri's State, for tests.
+pub(crate) async fn show_all(
+    id: &str,
+    saved: &Saved,
+    connections: &Connections,
+    audit: &Audit,
+) -> Result<SavedConnection, CommandError> {
+    let entry = saved.find(id).ok_or_else(missing)?;
+    // An empty password makes `update` use the stored one
+    let request = with_password(showing_all(entry.config)?, String::new());
+    update(id, request, &entry.label, saved, connections, audit).await
+}
+
+/// `config` with "Show all databases" on.
+fn showing_all(mut config: SavedConfig) -> Result<SavedConfig, CommandError> {
+    match &mut config {
+        SavedConfig::Postgres(s) | SavedConfig::Mysql(s) => s.show_all_databases = true,
+        SavedConfig::Mssql(s) => s.show_all_databases = true,
+        SavedConfig::Sqlite { .. } => {
+            return Err(db::invalid("A SQLite file is a single database."));
+        }
+    }
+    Ok(config)
+}
+
 /// Tries settings without saving them or storing the password. With `saved_id` and an empty
 /// password, the saved connection's password is used, as `update_saved` would.
 #[tauri::command]
@@ -628,13 +666,17 @@ async fn connect_request(id: &str, config: SavedConfig) -> Result<ConnectRequest
         // No entry means it was saved without a password
         _ => read_secret(id).await?.unwrap_or_default(),
     };
-    let request = match config {
+    Ok(with_password(config, password))
+}
+
+/// The inverse of `split`.
+fn with_password(config: SavedConfig, password: String) -> ConnectRequest {
+    match config {
         SavedConfig::Postgres(server) => ConnectRequest::Postgres(ServerLogin { server, password }),
         SavedConfig::Mysql(server) => ConnectRequest::Mysql(ServerLogin { server, password }),
         SavedConfig::Mssql(server) => ConnectRequest::Mssql(MssqlLogin { server, password }),
         SavedConfig::Sqlite { path } => ConnectRequest::Sqlite { path },
-    };
-    Ok(request)
+    }
 }
 
 /// Forgets a saved connection and its password, closing it if open.
@@ -932,6 +974,107 @@ mod tests {
 
         let text = file_text(audit, &dir).await;
         assert!(text.contains("connection_closed"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Turning on "Show all databases" changes only that flag; when the server can't be
+    /// reached, or there is none (SQLite), nothing changes.
+    #[tokio::test]
+    async fn show_all_databases_keeps_the_entry() {
+        use crate::audit::tests::{file_text, temp_dir};
+        let dir = temp_dir();
+        let saved = Saved::load(dir.clone());
+        let connections = Connections::default();
+        let audit = Audit::open(&dir).await;
+        // Nothing listens on port 1
+        let server = Server {
+            host: "127.0.0.1".into(),
+            port: 1,
+            user: "app".into(),
+            database: "shop".into(),
+            ..Default::default()
+        };
+        let id = new_id();
+        let file = SavedConfig::Sqlite {
+            path: "x.db".into(),
+        };
+        let entry = |id: &str, config| SavedConnection {
+            id: id.into(),
+            label: "Shop".into(),
+            config,
+        };
+        saved
+            .replace(vec![
+                entry(&id, SavedConfig::Postgres(server.clone())),
+                entry("file", file.clone()),
+            ])
+            .unwrap();
+        // The stored password, cached so the test leaves the OS store alone
+        let password = "hunter2-do-not-log";
+        let cell = tokio::sync::OnceCell::new_with(Some(Some(password.to_owned())));
+        secrets().insert(id.clone(), Arc::new(cell));
+
+        let on = showing_all(SavedConfig::Postgres(server)).unwrap();
+        assert!(matches!(on, SavedConfig::Postgres(s) if s.show_all_databases && s.port == 1));
+
+        let failed = show_all(&id, &saved, &connections, &audit).await;
+        assert!(matches!(failed, Err(e) if matches!(e.code(), ErrorCode::ConnectFailed)));
+        let refused = show_all("file", &saved, &connections, &audit).await;
+        assert!(matches!(refused, Err(e) if matches!(e.code(), ErrorCode::InvalidInput)));
+        assert!(matches!(
+            &saved.find(&id).unwrap().config,
+            SavedConfig::Postgres(s) if !s.show_all_databases
+        ));
+        assert!(!file_text(audit, &dir).await.contains(password));
+        secrets().remove(&id);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// The reopen itself, against a throwaway Postgres on localhost with trust authentication
+    /// (it writes to the OS store, and removes what it wrote):
+    /// `QLUEPRINT_PG_TRUST_PORT=5499 cargo test show_all_databases_reopens -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn show_all_databases_reopens_with_the_same_password() {
+        use crate::audit::tests::temp_dir;
+        let port = std::env::var("QLUEPRINT_PG_TRUST_PORT").expect("QLUEPRINT_PG_TRUST_PORT");
+        let dir = temp_dir();
+        let saved = Saved::load(dir.clone());
+        let connections = Connections::default();
+        let audit = Audit::open(&dir).await;
+        let request = ConnectRequest::Postgres(ServerLogin {
+            server: Server {
+                host: "127.0.0.1".into(),
+                port: port.parse().unwrap(),
+                user: "postgres".into(),
+                database: "postgres".into(),
+                ..Default::default()
+            },
+            password: "kept".into(),
+        });
+        let first = save_connection(request, "Temp".into(), &saved, &connections, &audit)
+            .await
+            .unwrap();
+        let other = Some("template1");
+        let limited = connections.get(&first.id).unwrap();
+        assert!(limited.pool_for(other).await.is_err());
+
+        let entry = show_all(&first.id, &saved, &connections, &audit)
+            .await
+            .unwrap();
+        assert_eq!((&entry.id, entry.label.as_str()), (&first.id, "Temp"));
+        assert!(matches!(&entry.config, SavedConfig::Postgres(s) if s.show_all_databases));
+        secrets().remove(&first.id);
+        assert_eq!(
+            read_secret(&first.id).await.unwrap().as_deref(),
+            Some("kept")
+        );
+        let open = connections.get(&first.id).unwrap();
+        assert!(open.pool_for(other).await.is_ok());
+
+        forget(&first.id, &saved, &connections, &audit)
+            .await
+            .unwrap();
         let _ = fs::remove_dir_all(dir);
     }
 

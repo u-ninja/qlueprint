@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { commands } from '@/bindings';
 import { changeSql, type SchemaChange, type Staged } from '@/lib/schema-ddl';
-import { targetKey, type Positions, type Target } from '@/lib/schema-graph';
+import { targetKey, within, type Positions, type Target } from '@/lib/schema-graph';
 import { errorMessage, useConnections } from './connections';
 import { useQuery } from './query';
 
@@ -30,12 +30,17 @@ type SchemaEditState = {
     /** The schema being applied */
     applying: string | null;
     /** The open edit dialog; one for the whole window */
-    dialog: { target: Target; edit: Edit } | null;
-    openEdit: (target: Target, edit: Edit) => void;
+    dialog: { target: Target; edit: Edit; reveal: boolean } | null;
+    /** `reveal` opens the Changes panel once the edit is staged, for places that don't show staged edits */
+    openEdit: (target: Target, edit: Edit, reveal?: boolean) => void;
     closeEdit: () => void;
     stage: (target: Target, change: SchemaChange) => void;
     unstage: (target: Target, id: string) => void;
     discard: (target: Target) => void;
+    /** How many edits are staged in a database, or in one schema of it */
+    countWithin: (connectionId: string, database: string, schema?: string) => number;
+    /** Drops the edits staged there: it was renamed or dropped */
+    discardWithin: (connectionId: string, database: string, schema?: string) => void;
     move: (target: Target, positions: Positions) => void;
     resetPositions: (target: Target) => void;
     /** Runs a schema's staged edits one by one; one that fails stops the rest, which stay staged with it */
@@ -73,7 +78,7 @@ export const useSchemaEdit = create<SchemaEditState>()(
             version: 0,
             applying: null,
             dialog: null,
-            openEdit: (target, edit) => set({ dialog: { target, edit } }),
+            openEdit: (target, edit, reveal = false) => set({ dialog: { target, edit, reveal } }),
             closeEdit: () => set({ dialog: null }),
             stage: (target, change) =>
                 set((s) => {
@@ -81,6 +86,13 @@ export const useSchemaEdit = create<SchemaEditState>()(
                     const { [key]: _, ...errors } = s.errors;
                     return { changes: { ...s.changes, [key]: [...changesOf(s, target), { ...change, id: crypto.randomUUID() }] }, errors };
                 }),
+            countWithin: (connectionId, database, schema) =>
+                pendingTargets(get())
+                    .filter((t) => within(t, connectionId, database, schema))
+                    .reduce((n, t) => n + changesOf(get(), t).length, 0),
+            discardWithin: (connectionId, database, schema) => {
+                for (const t of pendingTargets(get())) if (within(t, connectionId, database, schema)) get().discard(t);
+            },
             unstage: (target, id) =>
                 set((s) => ({ changes: { ...s.changes, [targetKey(target)]: changesOf(s, target).filter((c) => c.id !== id) } })),
             discard: (target) =>
@@ -134,9 +146,7 @@ export const useSchemaEdit = create<SchemaEditState>()(
                 });
                 if (done) {
                     const { tables, queryTable } = useQuery.getState();
-                    for (const t of tables)
-                        if (t.connectionId === target.connectionId && t.database === target.database && t.schema === target.schema)
-                            void queryTable(t.id, {});
+                    for (const t of tables) if (within(t, target.connectionId, target.database, target.schema)) void queryTable(t.id, {});
                 }
             },
         }),

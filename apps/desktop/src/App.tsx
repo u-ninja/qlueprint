@@ -18,6 +18,7 @@ import { SettingsPage } from '@/components/settings/SettingsPage';
 import { StatusDot } from '@/components/shell/StatusDot';
 import { CreateLocalDialog } from '@/components/local/CreateLocalDialog';
 import { SchemaEditDialog } from '@/components/diagram/SchemaEditDialog';
+import { DatabaseDialog } from '@/components/shell/DatabaseDialog';
 import { closedState, useConnections } from '@/stores/connections';
 import { useUi } from '@/stores/ui';
 import { useQuery } from '@/stores/query';
@@ -271,6 +272,8 @@ function App() {
             <CreateLocalDialog />
             {/* Opened from a graph, the inspector or a table's grid */}
             <SchemaEditDialog />
+            {/* Opened from the explorer's menus */}
+            <DatabaseDialog />
         </div>
     );
 }

@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import type { TableDetails } from '@/bindings';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -12,6 +13,7 @@ import type { Target } from '@/lib/schema-graph';
 import { detailsOf } from '@/lib/table-details';
 import { useConnections, type Connection } from '@/stores/connections';
 import { useSchemaEdit, type Edit } from '@/stores/schema-edit';
+import { useUi } from '@/stores/ui';
 
 /** A table's details, or null when it isn't in the database (yet): a table staged to be created has none */
 function useDetails(target: Target, table: string | null) {
@@ -40,7 +42,9 @@ export function SchemaEditDialog() {
     return (
         <Dialog open={dialog !== null} onOpenChange={(open) => !open && closeEdit()}>
             <DialogContent className="sm:max-w-md">
-                {dialog && connection && <EditForm key={JSON.stringify(dialog)} target={dialog.target} edit={dialog.edit} c={connection} />}
+                {dialog && connection && (
+                    <EditForm key={JSON.stringify(dialog)} target={dialog.target} edit={dialog.edit} reveal={dialog.reveal} c={connection} />
+                )}
             </DialogContent>
         </Dialog>
     );
@@ -63,17 +67,7 @@ const titleOf = (edit: Edit) => {
     }
 };
 
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
-    return (
-        <div className="flex flex-col gap-1.5">
-            <Label htmlFor={id}>{label}</Label>
-            {children}
-            {hint && <p className="text-xs text-fg3">{hint}</p>}
-        </div>
-    );
-}
-
-function EditForm({ target, edit, c }: { target: Target; edit: Edit; c: Connection }) {
+function EditForm({ target, edit, reveal, c }: { target: Target; edit: Edit; reveal: boolean; c: Connection }) {
     const id = useId();
     const { stage, closeEdit } = useSchemaEdit.getState();
     const engine = c.kind;
@@ -144,6 +138,7 @@ function EditForm({ target, edit, c }: { target: Target; edit: Edit; c: Connecti
                 });
                 break;
         }
+        if (reveal) useUi.getState().setChangesOpen(true);
         closeEdit();
     }
 

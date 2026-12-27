@@ -4,13 +4,16 @@ import {
     ChevronRight,
     Copy,
     Database,
+    Eraser,
     Eye,
     Folder,
     FolderInput,
+    FolderPlus,
     Network,
     PanelRight,
     Pencil,
     Plug,
+    Plus,
     RefreshCw,
     RotateCw,
     Rows3,
@@ -50,6 +53,9 @@ import {
 } from '@/components/ui/context-menu';
 import { closedState, errorMessage, useConnections, type Closed, type Connection, type ConnectionState } from '@/stores/connections';
 import { qualifiedName, selectSql, useQuery } from '@/stores/query';
+import { useDatabaseActions, type DatabaseRequest } from '@/stores/database-actions';
+import { useSchemaEdit } from '@/stores/schema-edit';
+import { sameDatabase, supports } from '@/lib/database-ddl';
 import { useInWorkspace, useUi } from '@/stores/ui';
 import { Input } from '@/components/ui/input';
 import { Skeleton, Spinner } from '@/components/ui/loading';
@@ -105,14 +111,33 @@ export function menuKey(e: KeyboardEvent<HTMLElement>) {
     e.target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left + 24, clientY: bottom }));
 }
 
+// What a menu item opens starts once its menu has closed: a dialog then returns focus to the row,
+// and an inline rename can keep it (preventDefault). One menu is open at a time
+let afterClose: ((e: Event) => void) | null = null;
+const later = (run: (e: Event) => void) => () => {
+    afterClose = run;
+};
+
+/** Opens the database and schema dialog for this connection */
+const ask = (c: Connection, op: DatabaseRequest['op'], name = '', database: string | null = null) =>
+    later(() => useDatabaseActions.getState().open({ connectionId: c.id, kind: c.kind, op, name, database }));
+
 /** Right-click (or the keyboard, see menuKey) on `children` opens `menu`'s items */
-function RowMenu({ menu, onCloseAutoFocus, children }: { menu: ReactNode; onCloseAutoFocus?: (e: Event) => void; children: ReactNode }) {
+function RowMenu({ menu, children }: { menu: ReactNode; children: ReactNode }) {
     return (
         <ContextMenu>
             <ContextMenuTrigger asChild onKeyDown={menuKey}>
                 {children}
             </ContextMenuTrigger>
-            <ContextMenuContent onCloseAutoFocus={onCloseAutoFocus}>{menu}</ContextMenuContent>
+            <ContextMenuContent
+                onCloseAutoFocus={(e) => {
+                    const run = afterClose;
+                    afterClose = null;
+                    run?.(e);
+                }}
+            >
+                {menu}
+            </ContextMenuContent>
         </ContextMenu>
     );
 }
@@ -125,14 +150,13 @@ function Branch(props: {
     actions?: ReactNode;
     /** Context menu items for the row */
     menu?: ReactNode;
-    onMenuCloseAutoFocus?: (e: Event) => void;
     /** Replaces the label (an inline rename input): an input can't sit inside the toggle button */
     rename?: ReactNode;
     /** Shown open whatever its own state, e.g. while the filter has a match inside */
     forceOpen?: boolean;
     children: ReactNode;
 }) {
-    const { lead, label, defaultOpen, meta, actions, menu, onMenuCloseAutoFocus, rename, forceOpen, children } = props;
+    const { lead, label, defaultOpen, meta, actions, menu, rename, forceOpen, children } = props;
     const [userOpen, setOpen] = useState(defaultOpen);
     const open = userOpen || !!forceOpen;
     const head = (
@@ -159,13 +183,7 @@ function Branch(props: {
     );
     return (
         <li>
-            {menu ? (
-                <RowMenu menu={menu} onCloseAutoFocus={onMenuCloseAutoFocus}>
-                    {line}
-                </RowMenu>
-            ) : (
-                line
-            )}
+            {menu ? <RowMenu menu={menu}>{line}</RowMenu> : line}
             {/* Children mount only while open, so a closed schema with thousands of tables costs nothing */}
             {open && <ul className="pl-4">{children}</ul>}
         </li>
@@ -255,8 +273,6 @@ function RenameInput({ saved, onDone }: { saved: SavedConnection; onDone: () => 
     );
 }
 
-type Pending = 'rename' | 'edit' | 'remove';
-
 /** A connection's engine logo with its state as a dot on the corner, ringed so it reads over the logo */
 function ConnectionLogo({ kind, state }: { kind: Engine; state: ConnectionState }) {
     return (
@@ -281,18 +297,7 @@ function ConnectionNode({ saved, c, state }: { saved: SavedConnection; c: Connec
     const [, copy] = useCopy();
     const filter = useContext(FilterContext);
     const [renaming, setRenaming] = useState(false);
-    const [dialog, setDialog] = useState<Exclude<Pending, 'rename'> | null>(null);
-    // Chosen in the menu, started once it has closed: a rename keeps focus in its input
-    // instead of the menu handing it back to the row, and a dialog returns focus to the row
-    const pending = useRef<Pending | null>(null);
-    const afterMenu = (e: Event) => {
-        const next = pending.current;
-        pending.current = null;
-        if (next === 'rename') {
-            e.preventDefault();
-            setRenaming(true);
-        } else if (next) setDialog(next);
-    };
+    const [dialog, setDialog] = useState<'edit' | 'remove' | null>(null);
     const connecting = state === 'connecting';
 
     const menu = (
@@ -303,6 +308,19 @@ function ConnectionNode({ saved, c, state }: { saved: SavedConnection; c: Connec
                         <SquarePen aria-hidden />
                         New query
                     </ContextMenuItem>
+                    {supports(c.kind, 'createDatabase') && (
+                        <ContextMenuItem onSelect={ask(c, 'createDatabase')}>
+                            <Plus aria-hidden />
+                            New database…
+                        </ContextMenuItem>
+                    )}
+                    {/* Limited to one database, it has no database row to put this on */}
+                    {supports(c.kind, 'createSchema') && !c.switchable && (
+                        <ContextMenuItem onSelect={ask(c, 'createSchema', '', c.database)}>
+                            <FolderPlus aria-hidden />
+                            New schema…
+                        </ContextMenuItem>
+                    )}
                     <ContextMenuItem onSelect={() => void refresh(c.id).catch(() => {})}>
                         <RefreshCw aria-hidden />
                         Refresh
@@ -324,18 +342,15 @@ function ConnectionNode({ saved, c, state }: { saved: SavedConnection; c: Connec
                 </ContextMenuItem>
             )}
             <ContextMenuSeparator />
-            <ContextMenuItem
-                onSelect={() => {
-                    pending.current = 'edit';
-                }}
-            >
+            <ContextMenuItem onSelect={later(() => setDialog('edit'))}>
                 <Pencil aria-hidden />
                 Edit connection…
             </ContextMenuItem>
             <ContextMenuItem
-                onSelect={() => {
-                    pending.current = 'rename';
-                }}
+                onSelect={later((e) => {
+                    e.preventDefault();
+                    setRenaming(true);
+                })}
             >
                 <TextCursorInput aria-hidden />
                 Rename
@@ -346,11 +361,7 @@ function ConnectionNode({ saved, c, state }: { saved: SavedConnection; c: Connec
             </ContextMenuItem>
             <MoveToWorkspace savedId={saved.id} />
             <ContextMenuSeparator />
-            <ContextMenuDestructiveItem
-                onSelect={() => {
-                    pending.current = 'remove';
-                }}
-            >
+            <ContextMenuDestructiveItem onSelect={later(() => setDialog('remove'))}>
                 <Trash2 aria-hidden />
                 Remove…
             </ContextMenuDestructiveItem>
@@ -389,7 +400,6 @@ function ConnectionNode({ saved, c, state }: { saved: SavedConnection; c: Connec
                     defaultOpen
                     forceOpen={!!filter}
                     menu={menu}
-                    onMenuCloseAutoFocus={afterMenu}
                     rename={rename}
                     actions={
                         <button onClick={() => void disconnect(c.id)} aria-label={`Disconnect ${c.label}`} title="Disconnect" className={rowAction}>
@@ -408,7 +418,7 @@ function ConnectionNode({ saved, c, state }: { saved: SavedConnection; c: Connec
     const error = typeof state === 'object' ? state.error : undefined;
     return (
         <li>
-            <RowMenu menu={menu} onCloseAutoFocus={afterMenu}>
+            <RowMenu menu={menu}>
                 {/* The keyboard reaches its menu through the row's buttons (menuKey) */}
                 <div className={cn(row, 'data-[state=open]:bg-hover')}>
                     {rename || (
@@ -510,76 +520,104 @@ function TableRow({ c, database, schema, table }: { c: Connection; database: str
         return t?.connectionId === c.id && t.database === db && t.schema === schema && t.table === table.name;
     });
     const Icon = table.view ? Eye : Table2;
+    const target = { connectionId: c.id, database: db, schema };
+    /** Table changes wait in the Changes panel, opened so they're seen */
+    const stage = (op: 'emptyTable' | 'dropTable') => () => {
+        useSchemaEdit.getState().stage(target, { op, table: table.name });
+        useUi.getState().setChangesOpen(true);
+    };
     const size = table.sizeBytes ?? null;
     const sizeText = size === null ? null : formatBytes(size);
     const title = `${table.name}${table.view ? ' (view)' : ''}${size === null ? '' : ` · ${sizeText} (${count(size, 'byte')})`}`;
 
     return (
         <li>
-            <ContextMenu>
-                <ContextMenuTrigger asChild>
-                    <button
-                        // One click shows it in the inspector, two open its rows
-                        onClick={(e) => {
-                            clearTimeout(clickTimer.current);
-                            if (e.detail > 1) return;
-                            clickTimer.current = setTimeout(
-                                () => inspect({ connectionId: c.id, database: db, schema, table: table.name }),
-                                DOUBLE_CLICK_MS,
-                            );
-                        }}
-                        onDoubleClick={() => {
-                            clearTimeout(clickTimer.current);
-                            open();
-                        }}
-                        onKeyDown={(e) => e.key === 'Enter' && open()}
-                        aria-current={inspected || undefined}
-                        className={cn(
-                            row,
-                            'w-full pl-6 text-left focus-visible:bg-hover data-[state=open]:bg-hover',
-                            inspected && 'bg-primary-soft text-primary-text hover:bg-primary-soft',
-                        )}
-                        title={title}
-                    >
-                        <Icon className="size-3.5 flex-none text-fg3" aria-label={table.view ? 'View' : 'Table'} />
-                        <span className="truncate">
-                            <Highlight text={table.name} />
-                        </span>
-                        {sizeText && <span className="ml-auto flex-none pr-1 font-mono text-[11px] text-fg4">{sizeText}</span>}
-                    </button>
-                </ContextMenuTrigger>
-                <ContextMenuContent>
-                    <ContextMenuItem onSelect={open}>
-                        <Rows3 aria-hidden />
-                        Open data
-                        <ContextMenuShortcut>Double-click</ContextMenuShortcut>
-                    </ContextMenuItem>
-                    <ContextMenuItem onSelect={() => inspect({ connectionId: c.id, database: db, schema, table: table.name })}>
-                        <PanelRight aria-hidden />
-                        Show in inspector
-                        <ContextMenuShortcut>Click</ContextMenuShortcut>
-                    </ContextMenuItem>
-                    {!table.view && (
-                        <ContextMenuItem onSelect={() => useQuery.getState().openGraph(c.id, db, schema, table.name)}>
-                            <Network aria-hidden />
-                            View graph
+            <RowMenu
+                menu={
+                    <>
+                        <ContextMenuItem onSelect={open}>
+                            <Rows3 aria-hidden />
+                            Open data
+                            <ContextMenuShortcut>Double-click</ContextMenuShortcut>
                         </ContextMenuItem>
+                        <ContextMenuItem onSelect={() => inspect({ connectionId: c.id, database: db, schema, table: table.name })}>
+                            <PanelRight aria-hidden />
+                            {table.view ? 'Show in inspector' : 'Edit structure…'}
+                            <ContextMenuShortcut>Click</ContextMenuShortcut>
+                        </ContextMenuItem>
+                        {!table.view && (
+                            <ContextMenuItem onSelect={() => useQuery.getState().openGraph(c.id, db, schema, table.name)}>
+                                <Network aria-hidden />
+                                View graph
+                            </ContextMenuItem>
+                        )}
+                        <ContextMenuSeparator />
+                        <ContextMenuItem onSelect={() => copy(table.name)}>
+                            <Copy aria-hidden />
+                            Copy name
+                        </ContextMenuItem>
+                        <ContextMenuItem onSelect={() => copy(qualifiedName(c.kind, schema, table.name))}>
+                            <Copy aria-hidden />
+                            Copy qualified name
+                        </ContextMenuItem>
+                        <ContextMenuItem onSelect={() => copy(selectSql(c.kind, schema, table.name))}>
+                            <Copy aria-hidden />
+                            Copy SELECT statement
+                        </ContextMenuItem>
+                        {!table.view && (
+                            <>
+                                <ContextMenuSeparator />
+                                <ContextMenuItem
+                                    onSelect={later(() =>
+                                        useSchemaEdit.getState().openEdit(target, { kind: 'renameTable', table: table.name }, true),
+                                    )}
+                                >
+                                    <TextCursorInput aria-hidden />
+                                    Rename table…
+                                </ContextMenuItem>
+                                <ContextMenuItem onSelect={stage('emptyTable')}>
+                                    <Eraser aria-hidden />
+                                    Empty table
+                                </ContextMenuItem>
+                                <ContextMenuDestructiveItem onSelect={stage('dropTable')}>
+                                    <Trash2 aria-hidden />
+                                    Drop table
+                                </ContextMenuDestructiveItem>
+                            </>
+                        )}
+                    </>
+                }
+            >
+                <button
+                    // One click shows it in the inspector, two open its rows
+                    onClick={(e) => {
+                        clearTimeout(clickTimer.current);
+                        if (e.detail > 1) return;
+                        clickTimer.current = setTimeout(
+                            () => inspect({ connectionId: c.id, database: db, schema, table: table.name }),
+                            DOUBLE_CLICK_MS,
+                        );
+                    }}
+                    onDoubleClick={() => {
+                        clearTimeout(clickTimer.current);
+                        open();
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && open()}
+                    aria-current={inspected || undefined}
+                    className={cn(
+                        row,
+                        'w-full pl-6 text-left focus-visible:bg-hover data-[state=open]:bg-hover',
+                        inspected && 'bg-primary-soft text-primary-text hover:bg-primary-soft',
                     )}
-                    <ContextMenuSeparator />
-                    <ContextMenuItem onSelect={() => copy(table.name)}>
-                        <Copy aria-hidden />
-                        Copy name
-                    </ContextMenuItem>
-                    <ContextMenuItem onSelect={() => copy(qualifiedName(c.kind, schema, table.name))}>
-                        <Copy aria-hidden />
-                        Copy qualified name
-                    </ContextMenuItem>
-                    <ContextMenuItem onSelect={() => copy(selectSql(c.kind, schema, table.name))}>
-                        <Copy aria-hidden />
-                        Copy SELECT statement
-                    </ContextMenuItem>
-                </ContextMenuContent>
-            </ContextMenu>
+                    title={title}
+                >
+                    <Icon className="size-3.5 flex-none text-fg3" aria-label={table.view ? 'View' : 'Table'} />
+                    <span className="truncate">
+                        <Highlight text={table.name} />
+                    </span>
+                    {sizeText && <span className="ml-auto flex-none pr-1 font-mono text-[11px] text-fg4">{sizeText}</span>}
+                </button>
+            </RowMenu>
         </li>
     );
 }
@@ -587,7 +625,19 @@ function TableRow({ c, database, schema, table }: { c: Connection; database: str
 /** The menu of a database or schema row. `database` is where its queries run (MySQL: the schema itself) */
 function ContainerMenu({ c, database, name, schema }: { c: Connection; database: string; name: string; schema?: string }) {
     const refresh = useConnections((s) => s.refresh);
+    const config = useConnections((s) => s.saved.find((x) => x.id === c.savedId)?.config);
     const [, copy] = useCopy();
+    // MySQL's schema rows are its databases
+    const isDatabase = schema === undefined || c.kind === 'mysql';
+    const noun = isDatabase ? 'database' : 'schema';
+    // MySQL's current database is only the connection's when the saved settings name it
+    const own = c.kind !== 'mysql' ? c.database : config && config.kind !== 'sqlite' ? (config.database ?? '') : '';
+    const inUse = isDatabase && sameDatabase(c.kind, name, own);
+    // Database actions run from the connection's own database, schema actions in theirs
+    const runsIn = isDatabase ? null : database;
+    const renameOp = isDatabase ? 'renameDatabase' : 'renameSchema';
+    const dropOp = isDatabase ? 'dropDatabase' : 'dropSchema';
+    const why = inUse && <ContextMenuShortcut>In use by this connection</ContextMenuShortcut>;
     return (
         <>
             <ContextMenuItem onSelect={() => newQueryOn(c.id, database)}>
@@ -605,10 +655,39 @@ function ContainerMenu({ c, database, name, schema }: { c: Connection; database:
                 Refresh
             </ContextMenuItem>
             <ContextMenuSeparator />
+            {schema !== undefined && (
+                <ContextMenuItem
+                    onSelect={later(() => useSchemaEdit.getState().openEdit({ connectionId: c.id, database, schema }, { kind: 'createTable' }, true))}
+                >
+                    <Table2 aria-hidden />
+                    New table…
+                </ContextMenuItem>
+            )}
+            {schema === undefined && supports(c.kind, 'createSchema') && (
+                <ContextMenuItem onSelect={ask(c, 'createSchema', '', name)}>
+                    <FolderPlus aria-hidden />
+                    New schema…
+                </ContextMenuItem>
+            )}
+            {supports(c.kind, renameOp) && (
+                <ContextMenuItem disabled={inUse} onSelect={ask(c, renameOp, name, runsIn)}>
+                    <TextCursorInput aria-hidden />
+                    Rename {noun}…{why}
+                </ContextMenuItem>
+            )}
             <ContextMenuItem onSelect={() => copy(name)}>
                 <Copy aria-hidden />
                 Copy name
             </ContextMenuItem>
+            {supports(c.kind, dropOp) && (
+                <>
+                    <ContextMenuSeparator />
+                    <ContextMenuDestructiveItem disabled={inUse} onSelect={ask(c, dropOp, name, runsIn)}>
+                        <Trash2 aria-hidden />
+                        Drop {noun}…{why}
+                    </ContextMenuDestructiveItem>
+                </>
+            )}
         </>
     );
 }

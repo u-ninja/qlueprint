@@ -13,6 +13,11 @@ export const commands = {
 	connectionDatabases: (id: string) => __TAURI_INVOKE<ConnectionDatabases>("connection_databases", { id }),
 	disconnect: (id: string) => __TAURI_INVOKE<null>("disconnect", { id }),
 	/**
+	 *  Closes this app's connections to another database (see `Open::close_other`), never anyone
+	 *  else's.
+	 */
+	closeDatabase: (id: string, database: string) => __TAURI_INVOKE<null>("close_database", { id, database }),
+	/**
 	 *  Every schema with its tables and views, sorted by name, in one round trip. `database`
 	 *  (Postgres only) is another database on the same server; its pool opens on first use.
 	 *  MySQL lists its databases as schemas: only the saved one unless "Show all databases" is on.
@@ -93,6 +98,11 @@ export const commands = {
 	 *  connection is then (re)opened with them.
 	 */
 	updateSaved: (id: string, request: ConnectRequest_Deserialize, label: string) => __TAURI_INVOKE<SavedConnection_Serialize>("update_saved", { id, request, label }),
+	/**
+	 *  Turns on "Show all databases" for a saved connection and reopens it, keeping the stored
+	 *  password. Like `update_saved`, nothing changes if it doesn't reopen.
+	 */
+	showAllDatabases: (id: string) => __TAURI_INVOKE<SavedConnection_Serialize>("show_all_databases", { id }),
 	/**
 	 *  Tries settings without saving them or storing the password. With `saved_id` and an empty
 	 *  password, the saved connection's password is used, as `update_saved` would.

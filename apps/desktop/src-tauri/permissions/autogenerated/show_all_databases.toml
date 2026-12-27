@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-all-databases"
+description = "Enables the show_all_databases command without any pre-configured scope."
+commands.allow = ["show_all_databases"]
+
+[[permission]]
+identifier = "deny-show-all-databases"
+description = "Denies the show_all_databases command without any pre-configured scope."
+commands.deny = ["show_all_databases"]

@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Facts } from '@/components/local/StepFrame';
 import { commands, type ConnectRequest, type Engine, type MssqlAuth, type SavedConnection, type SslMode } from '@/bindings';
 import { errorMessage, useConnections } from '@/stores/connections';
+import { useLocal } from '@/stores/local';
 import { connectEngine, connectEngines, engineName, type ConnectEngine } from '@/lib/engines';
 import {
     parseConnectionString,
@@ -746,15 +747,31 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
                                     />
                                 </>
                             ) : (
-                                // shortcut: typed path, add a native file picker (tauri-plugin-dialog) when another screen needs one too
-                                <Field
-                                    label="Database file"
-                                    name="path"
-                                    value={values.path}
-                                    onChange={(e) => change({ path: e.target.value })}
-                                    placeholder="/path/to/database.db"
-                                    required
-                                />
+                                <>
+                                    {/* shortcut: typed path, add a native file picker (tauri-plugin-dialog) when another screen needs one too */}
+                                    <Field
+                                        label="Database file"
+                                        name="path"
+                                        value={values.path}
+                                        onChange={(e) => change({ path: e.target.value })}
+                                        placeholder="/path/to/database.db"
+                                        required
+                                    />
+                                    {!edit && (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            className="justify-self-start"
+                                            onClick={() => {
+                                                onDone();
+                                                useLocal.getState().setCreateOpen(true, true);
+                                            }}
+                                        >
+                                            New database file…
+                                        </Button>
+                                    )}
+                                </>
                             )}
                         </div>
                         {notice && (

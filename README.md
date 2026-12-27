@@ -32,6 +32,7 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 **Explorer**
 
 - Databases, schemas, tables, views, stored procedures and functions, grouped and filterable.
+- Right-click to create, rename and drop databases and schemas (where the engine allows it). The exact SQL is shown before it runs, and dropping a database takes typing its name.
 - Table sizes at a glance, and an inspector with columns, keys, indexes, foreign keys and DDL.
 - Open a procedure or function’s definition in a new query tab.
 - **Table graph**: right-click a table to see it in a tab with the tables it references and the tables that reference it. A schema’s menu has Show schema graph.
@@ -58,7 +59,7 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 
 **Table structure**
 
-- Edit a table’s structure from the graph, the table inspector or a table’s grid: add, rename and drop columns, add and drop indexes, link a column to another table, and create and drop tables.
+- Edit a table’s structure from the explorer, the graph, the table inspector or a table’s grid: add, rename and drop columns, add and drop indexes, link a column to another table, and create, rename, empty and drop tables.
 - Changes wait in the Changes panel as the exact SQL, and nothing runs until you apply them.
 
 **Local servers**

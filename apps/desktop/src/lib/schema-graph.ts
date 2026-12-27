@@ -10,6 +10,10 @@ export type Target = { connectionId: string; database: string; schema: string };
 
 export const targetKey = (t: Target) => JSON.stringify([t.connectionId, t.database, t.schema]);
 
+/** Whether something on `t` lives in this database, or in this one schema of it when given */
+export const within = (t: Target, connectionId: string, database: string, schema?: string) =>
+    t.connectionId === connectionId && t.database === database && (schema === undefined || t.schema === schema);
+
 /** What a staged change did to something that is in the diagram */
 export type Mark = 'new' | 'dropped' | 'renamed';
 
