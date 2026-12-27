@@ -266,7 +266,7 @@ async function runExplain(
     set({ runningSince: since, outcome: previous?.outcome ?? null });
     let outcome: Plan['outcome'];
     try {
-        outcome = { ok: true, plan: await commands.explainQuery(connectionId, sql, database, analyze) };
+        outcome = { ok: true, plan: await commands.explainQuery(crypto.randomUUID(), connectionId, sql, database, analyze) };
     } catch (error) {
         outcome = { ok: false, error: errorMessage(error) };
     }
@@ -288,7 +288,7 @@ async function execute(
 ): Promise<Outcome> {
     let outcome: Outcome;
     try {
-        outcome = { ok: true, output: await commands.runQuery(connectionId, sql, database, allRows, firstRows) };
+        outcome = { ok: true, output: await commands.runQuery(crypto.randomUUID(), connectionId, sql, database, allRows, firstRows) };
     } catch (error) {
         outcome = { ok: false, error: errorMessage(error) };
     }
@@ -378,7 +378,7 @@ async function countCapped(tabId: string, run: Run, last: Outcome, update: (id: 
         sets.map(async (set, i) => {
             if (!set.ok || !set.output.capped || !statements[i]) return null;
             try {
-                const { rows } = await commands.runQuery(run.connectionId, countSql(statements[i]), run.database, false, false);
+                const { rows } = await commands.runQuery(crypto.randomUUID(), run.connectionId, countSql(statements[i]), run.database, false, false);
                 const total = Number(rows[0]?.[0]);
                 return Number.isFinite(total) ? total : null;
             } catch {

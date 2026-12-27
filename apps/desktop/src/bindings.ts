@@ -56,8 +56,10 @@ export const commands = {
 	 * 
 	 *  `first_rows`: the SQL is one read statement, so reading may stop at the row cap and cancel the
 	 *  rest instead of fetching every row to count it (SQL Server; the others still read them all).
+	 * 
+	 *  `run_id` is the UI's name for this run, which `cancel_query` stops it by.
 	 */
-	runQuery: (id: string, sql: string, database: string | null, allRows: boolean, firstRows: boolean) => __TAURI_INVOKE<QueryOutput>("run_query", { id, sql, database, allRows, firstRows }),
+	runQuery: (runId: string, id: string, sql: string, database: string | null, allRows: boolean, firstRows: boolean) => __TAURI_INVOKE<QueryOutput>("run_query", { runId, id, sql, database, allRows, firstRows }),
 	/**
 	 *  Saves the grid's edits: `DELETE`s and `UPDATE`s that each touch one row by its primary key, and
 	 *  one-row `INSERT`s, all in one
@@ -68,13 +70,20 @@ export const commands = {
 	 *  one with why.
 	 */
 	applyEdits: (id: string, database: string | null, statements: string[]) => __TAURI_INVOKE<null>("apply_edits", { id, database, statements }),
+	/**  Stops the run `run_id`: its query, explain or export. Fine to call when it already finished. */
+	cancelQuery: (runId: string) => __TAURI_INVOKE<void>("cancel_query", { runId }),
+	/**
+	 *  Runs one read statement and writes every row to the file. `cancel_query(run_id)` stops it.
+	 *  A failed or stopped export leaves the file as it was. Audited like a query run.
+	 */
+	exportQuery: (runId: string, request: ExportRequest_Deserialize) => __TAURI_INVOKE<ExportDone>("export_query", { runId, request }),
 	/**
 	 *  Explains one statement. Plain Explain never runs it; `analyze` runs it for real timings and
 	 *  row counts, so it's refused for anything but a single read (and on SQLite, which has no
 	 *  EXPLAIN ANALYZE). The SQL sent, EXPLAIN (SQL Server: SET SHOWPLAN_XML) included, is audited as
 	 *  a query run.
 	 */
-	explainQuery: (id: string, sql: string, database: string | null, analyze: boolean) => __TAURI_INVOKE<QueryPlan_Serialize>("explain_query", { id, sql, database, analyze }),
+	explainQuery: (runId: string, id: string, sql: string, database: string | null, analyze: boolean) => __TAURI_INVOKE<QueryPlan_Serialize>("explain_query", { runId, id, sql, database, analyze }),
 	/**
 	 *  "Sign in with Microsoft" in the connect dialog: the browser flow, keeping the refresh token in
 	 *  memory for the connect that follows, which asks the server for its tenant when `tenant_id` is
@@ -148,6 +157,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	exportProgress: makeEvent<ExportProgress, ExportProgress>("export-progress"),
 	localProgress: makeEvent<LocalProgress_Serialize, LocalProgress_Deserialize>("local-progress"),
 };
 
@@ -514,7 +524,7 @@ export type ErrorCode = "invalid_input" | "not_connected" | "connect_failed" | "
 "startup_timeout" | "invalid_credentials" | 
 /**  The container exited while QluePrint was waiting for it. */
 "container_stopped" | "sample_data_failed" | 
-/**  Provisioning was cancelled by the user. */
+/**  Stopped by the user: provisioning, or a running query or export. */
 "cancelled" | 
 /**  The container or volume isn't one QluePrint created, so it isn't touched. */
 "not_managed" | 
@@ -539,7 +549,47 @@ export type EventKind = "connection_saved" | "connection_opened" | "connection_f
 /**  The OS package manager ran an install the user approved. */
 "native_install_run";
 
+export type ExportDone = {
+	rows: number,
+	elapsedMs: number,
+};
+
 export type ExportFormat = "csv" | "json";
+
+/**  Rows written so far by the export `run_id`. */
+export type ExportProgress = {
+	runId: string,
+	rows: number,
+};
+
+/**  What to export and where. */
+export type ExportRequest = ExportRequest_Serialize | ExportRequest_Deserialize;
+
+/**  What to export and where. */
+export type ExportRequest_Deserialize = {
+	/**  Connection */
+	id: string,
+	database?: string | null,
+	sql: string,
+	format: RowFormat,
+	/**  Picked in the Save As dialog */
+	path: string,
+	/**  The INSERTs' target, already qualified and quoted (`RowFormat::Sql` only) */
+	table?: string | null,
+};
+
+/**  What to export and where. */
+export type ExportRequest_Serialize = {
+	/**  Connection */
+	id: string,
+	database: string | null,
+	sql: string,
+	format: RowFormat,
+	/**  Picked in the Save As dialog */
+	path: string,
+	/**  The INSERTs' target, already qualified and quoted (`RowFormat::Sql` only) */
+	table: string | null,
+};
 
 export type IncomingRef = {
 	schema: string,
@@ -1118,6 +1168,8 @@ export type Routine_Serialize = {
 	/**  Postgres: its argument types, which tell overloads apart and find its definition */
 	args: string | null,
 };
+
+export type RowFormat = "csv" | "json" | "sql";
 
 export type SampleOutcome = SampleOutcome_Serialize | SampleOutcome_Deserialize;
 

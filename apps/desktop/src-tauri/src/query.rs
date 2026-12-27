@@ -6,16 +6,19 @@ use std::time::Instant;
 use futures_util::{Stream, TryStreamExt};
 use serde::Serialize;
 use specta::Type;
-use sqlx::mysql::{MySqlPool, MySqlQueryResult, MySqlRow};
-use sqlx::postgres::{PgPool, PgQueryResult, PgRow};
-use sqlx::sqlite::{SqlitePool, SqliteQueryResult, SqliteRow};
+use sqlx::mysql::{MySqlConnection, MySqlPool, MySqlQueryResult, MySqlRow};
+use sqlx::postgres::{PgConnection, PgPool, PgQueryResult, PgRow};
+use sqlx::sqlite::{SqliteConnection, SqlitePool, SqliteQueryResult, SqliteRow};
 use sqlx::{
     AssertSqlSafe, Column, Either, Executor, Row, SqlSafeStr, Statement, TypeInfo, ValueRef,
 };
 use tauri::State;
+use tokio_util::sync::CancellationToken;
 
 use crate::audit::{Audit, Details, EventKind};
+use crate::cancel::{self, release, release_sqlite, supervise, unless_stopped};
 use crate::db::{CommandError, Connections, ErrorCode, Pool, query_failed, require};
+use crate::plan::{one_statement, read_only};
 use crate::saved::Saved;
 
 /// Rows kept per result. The rest are still read (to count them) but not stored,
@@ -175,10 +178,13 @@ fn is_binary(type_name: &str) -> bool {
 ///
 /// `first_rows`: the SQL is one read statement, so reading may stop at the row cap and cancel the
 /// rest instead of fetching every row to count it (SQL Server; the others still read them all).
+///
+/// `run_id` is the UI's name for this run, which `cancel_query` stops it by.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn run_query(
+    run_id: String,
     id: String,
     sql: String,
     database: Option<String>,
@@ -191,6 +197,7 @@ pub async fn run_query(
     require(&sql, "Query")?;
     let keep = if all_rows { ALL_ROWS } else { MAX_ROWS };
     run_audited(
+        &run_id,
         &id,
         sql,
         non_empty(database),
@@ -207,6 +214,7 @@ pub async fn run_query(
 /// already `non_empty`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_audited(
+    run_id: &str,
     id: &str,
     sql: String,
     database: Option<String>,
@@ -218,7 +226,17 @@ pub(crate) async fn run_audited(
 ) -> Result<QueryOutput, CommandError> {
     let started = Instant::now();
     let details = audit_base(saved, id, database.as_deref());
-    let result = execute(id, sql.clone(), database, keep, first_rows, connections).await;
+    let run = connections.runs.start(id, run_id);
+    let result = execute(
+        id,
+        sql.clone(),
+        database,
+        keep,
+        first_rows,
+        connections,
+        &run.token,
+    )
+    .await;
     let elapsed_ms = elapsed_ms(started);
     let outcome = result.as_ref().map(|output| output.rows_affected);
     let details = run_details(
@@ -279,27 +297,54 @@ async fn execute(
     keep: usize,
     first_rows: bool,
     connections: &Connections,
+    token: &CancellationToken,
 ) -> Result<QueryOutput, CommandError> {
     // Running the user's own SQL against their own database is the feature, so there is
     // nothing to sanitize here; values never get spliced into SQL by the app (the database
     // name is quoted by `use_database`).
     let open = connections.get(id)?;
-    match open.pool_for(database.as_deref()).await? {
-        Pool::Mssql(pool) => crate::mssql::run(&pool, &sql, keep, first_rows).await,
+    // A stopped read is stopped even if it ended normally, as a killed SLEEP() does on MySQL.
+    // Anything that may have written reports what really happened
+    let read = one_statement(&sql).is_ok_and(read_only);
+    let output = match unless_stopped(token, open.pool_for(database.as_deref())).await?? {
+        Pool::Mssql(pool) => crate::mssql::run(&pool, &sql, keep, first_rows, token).await,
         // raw_sql uses Postgres' simple query protocol, which sends every value as text.
-        Pool::Postgres(pool) => run_postgres(&pool, sql, keep).await.map_err(query_failed),
+        Pool::Postgres(pool) => run_postgres(&pool, sql, keep, token).await,
         // Likewise raw_sql uses MySQL's text protocol. USE goes in the same batch, so it runs on
         // the same connection without an extra round trip; collect drops its empty result.
-        Pool::Mysql(pool) => run_mysql(&pool, sql, database.as_deref(), keep)
-            .await
-            .map_err(query_failed),
-        Pool::Sqlite(pool) => run_sqlite(&pool, sql, keep).await.map_err(query_failed),
+        Pool::Mysql(pool) => run_mysql(&pool, sql, database.as_deref(), keep, token).await,
+        Pool::Sqlite(pool) => run_sqlite(&pool, sql, keep, token).await,
+    }?;
+    if read && token.is_cancelled() {
+        return Err(cancel::stopped());
     }
+    Ok(output)
 }
 
-async fn run_postgres(pool: &PgPool, sql: String, keep: usize) -> Result<QueryOutput, sqlx::Error> {
+async fn run_postgres(
+    pool: &PgPool,
+    sql: String,
+    keep: usize,
+    token: &CancellationToken,
+) -> Result<QueryOutput, CommandError> {
+    let (mut conn, kill) = cancel::postgres(pool, token).await?;
+    let work = async {
+        postgres_output(&mut conn, sql, keep)
+            .await
+            .map_err(query_failed)
+    };
+    let ran = supervise(work, token, kill).await;
+    release(conn, ran.stop_sent);
+    ran.settle()
+}
+
+async fn postgres_output(
+    conn: &mut PgConnection,
+    sql: String,
+    keep: usize,
+) -> Result<QueryOutput, sqlx::Error> {
     let sql = Arc::new(sql);
-    let results = sqlx::raw_sql(AssertSqlSafe(sql.clone())).fetch_many(pool);
+    let results = sqlx::raw_sql(AssertSqlSafe(sql.clone())).fetch_many(&mut *conn);
     let mut output = collect(
         results,
         keep,
@@ -311,7 +356,7 @@ async fn run_postgres(pool: &PgPool, sql: String, keep: usize) -> Result<QueryOu
     if output.lacks_columns(1) && output.rows_affected == 0 {
         name_columns(
             &mut output,
-            pool.prepare(AssertSqlSafe(sql).into_sql_str()).await,
+            conn.prepare(AssertSqlSafe(sql).into_sql_str()).await,
         );
     }
     Ok(output)
@@ -322,6 +367,25 @@ async fn run_mysql(
     sql: String,
     database: Option<&str>,
     keep: usize,
+    token: &CancellationToken,
+) -> Result<QueryOutput, CommandError> {
+    // One connection throughout: preparing for the column names needs the USE too
+    let (mut conn, kill) = cancel::mysql(pool, token).await?;
+    let work = async {
+        mysql_output(&mut conn, sql, database, keep)
+            .await
+            .map_err(query_failed)
+    };
+    let ran = supervise(work, token, kill).await;
+    release(conn, ran.stop_sent);
+    ran.settle()
+}
+
+async fn mysql_output(
+    conn: &mut MySqlConnection,
+    sql: String,
+    database: Option<&str>,
+    keep: usize,
 ) -> Result<QueryOutput, sqlx::Error> {
     let sql = Arc::new(sql);
     let prelude = database.map(use_database);
@@ -329,8 +393,6 @@ async fn run_mysql(
         Some(prelude) => Arc::new(format!("{prelude};\n{sql}")),
         None => sql.clone(),
     };
-    // One connection throughout: preparing for the column names needs the USE too
-    let mut conn = pool.acquire().await?;
     let results = sqlx::raw_sql(AssertSqlSafe(batch)).fetch_many(&mut *conn);
     let mut output = collect(
         results,
@@ -353,9 +415,26 @@ async fn run_sqlite(
     pool: &SqlitePool,
     sql: String,
     keep: usize,
+    token: &CancellationToken,
+) -> Result<QueryOutput, CommandError> {
+    let (mut conn, kill) = cancel::sqlite(pool, token).await?;
+    let work = async {
+        sqlite_output(&mut conn, sql, keep)
+            .await
+            .map_err(query_failed)
+    };
+    let ran = supervise(work, token, kill).await;
+    release_sqlite(conn, ran.answered()).await;
+    ran.settle()
+}
+
+async fn sqlite_output(
+    conn: &mut SqliteConnection,
+    sql: String,
+    keep: usize,
 ) -> Result<QueryOutput, sqlx::Error> {
     let sql = Arc::new(sql);
-    let results = sqlx::raw_sql(AssertSqlSafe(sql.clone())).fetch_many(pool);
+    let results = sqlx::raw_sql(AssertSqlSafe(sql.clone())).fetch_many(&mut *conn);
     let mut output = collect(
         results,
         keep,
@@ -368,7 +447,7 @@ async fn run_sqlite(
     if output.lacks_columns(1) {
         name_columns(
             &mut output,
-            pool.prepare(AssertSqlSafe(sql).into_sql_str()).await,
+            conn.prepare(AssertSqlSafe(sql).into_sql_str()).await,
         );
     }
     Ok(output)
@@ -377,7 +456,10 @@ async fn run_sqlite(
 /// Names the columns of a result that came back without rows, so its headers still show: sqlx
 /// only gives a result's columns with its first row. Preparing a statement doesn't run it.
 /// Best effort: one that can't be prepared keeps no columns, as does one that returns none.
-fn name_columns<S: Statement>(output: &mut QueryOutput, prepared: Result<S, sqlx::Error>) {
+pub(crate) fn name_columns<S: Statement>(
+    output: &mut QueryOutput,
+    prepared: Result<S, sqlx::Error>,
+) {
     let Ok(statement) = prepared else {
         return;
     };
@@ -582,7 +664,7 @@ async fn mssql_transaction(
 }
 
 /// `USE` with the name quoted as a MySQL identifier: backticks around it, inner ones doubled.
-fn use_database(name: &str) -> String {
+pub(crate) fn use_database(name: &str) -> String {
     format!("USE {}", crate::inspect::quote_ident(name, '`'))
 }
 
@@ -638,7 +720,7 @@ pub(crate) async fn collect<D, R: Row>(
     Ok(output)
 }
 
-fn columns_of<R: Row>(row: &R, type_name: fn(&R, usize) -> String) -> Vec<ResultColumn> {
+pub(crate) fn columns_of<R: Row>(row: &R, type_name: fn(&R, usize) -> String) -> Vec<ResultColumn> {
     row.columns()
         .iter()
         .enumerate()
@@ -646,7 +728,7 @@ fn columns_of<R: Row>(row: &R, type_name: fn(&R, usize) -> String) -> Vec<Result
         .collect()
 }
 
-fn column_type<R: Row>(row: &R, i: usize) -> String {
+pub(crate) fn column_type<R: Row>(row: &R, i: usize) -> String {
     row.columns()[i].type_info().name().to_owned()
 }
 
@@ -671,7 +753,7 @@ pub(crate) fn sqlite_type(row: &SqliteRow, i: usize) -> String {
 /// The simple query protocol returns text, so read it as-is instead of decoding per type.
 /// This handles every Postgres type, including ones sqlx has no Rust type for. A boolean is
 /// spelled out: Postgres sends t and f, but writes and explains it as true and false.
-fn pg_cell(row: &PgRow, i: usize) -> Result<Option<String>, sqlx::Error> {
+pub(crate) fn pg_cell(row: &PgRow, i: usize) -> Result<Option<String>, sqlx::Error> {
     let text: Option<String> = row.try_get_unchecked(i)?;
     if row.column(i).type_info().name() != "BOOL" {
         return Ok(text);
@@ -682,7 +764,7 @@ fn pg_cell(row: &PgRow, i: usize) -> Result<Option<String>, sqlx::Error> {
 /// The text protocol returns every value as text, except binary columns, which come back as
 /// raw bytes. MySQL also flags `_bin`-collated text columns as binary, so a binary cell that is
 /// valid UTF-8 is shown as text and only the rest as hex.
-fn mysql_cell(row: &MySqlRow, i: usize) -> Result<Option<String>, sqlx::Error> {
+pub(crate) fn mysql_cell(row: &MySqlRow, i: usize) -> Result<Option<String>, sqlx::Error> {
     if !is_binary(row.column(i).type_info().name()) {
         return row.try_get_unchecked(i);
     }
@@ -710,7 +792,7 @@ pub(crate) fn sqlite_cell(row: &SqliteRow, i: usize) -> Result<Option<String>, s
 mod tests {
     use super::*;
 
-    async fn run(pool: &SqlitePool, sql: &'static str) -> Result<QueryOutput, sqlx::Error> {
+    async fn run(pool: &SqlitePool, sql: &'static str) -> Result<QueryOutput, CommandError> {
         run_keeping(pool, sql, MAX_ROWS).await
     }
 
@@ -718,8 +800,8 @@ mod tests {
         pool: &SqlitePool,
         sql: &'static str,
         keep: usize,
-    ) -> Result<QueryOutput, sqlx::Error> {
-        run_sqlite(pool, sql.to_owned(), keep).await
+    ) -> Result<QueryOutput, CommandError> {
+        run_sqlite(pool, sql.to_owned(), keep, &CancellationToken::new()).await
     }
 
     fn described(out: &QueryOutput) -> Vec<(&str, &str, ColumnKind)> {
@@ -880,7 +962,8 @@ mod tests {
     async fn counts_mysql_select_rows_after_use() {
         let url = std::env::var("QLUEPRINT_MYSQL_URL").expect("QLUEPRINT_MYSQL_URL");
         let pool = sqlx::mysql::MySqlPool::connect(&url).await.unwrap();
-        let run = |sql: &str| run_mysql(&pool, sql.to_owned(), Some("mysql"), MAX_ROWS);
+        let token = CancellationToken::new();
+        let run = |sql: &str| run_mysql(&pool, sql.to_owned(), Some("mysql"), MAX_ROWS, &token);
         let out = run(
             "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60) SELECT i FROM n",
         )
@@ -906,7 +989,8 @@ mod tests {
     async fn names_postgres_columns_without_rows() {
         let url = std::env::var("QLUEPRINT_PG_URL").expect("QLUEPRINT_PG_URL");
         let pool = PgPool::connect(&url).await.unwrap();
-        let run = |sql: &str| run_postgres(&pool, sql.to_owned(), MAX_ROWS);
+        let token = CancellationToken::new();
+        let run = |sql: &str| run_postgres(&pool, sql.to_owned(), MAX_ROWS, &token);
         let select = "SELECT oid, datname, datconnlimit FROM pg_database";
         let out = run(&format!("{select} WHERE false")).await.unwrap();
         assert!(out.rows.is_empty());
@@ -919,6 +1003,137 @@ mod tests {
                 .columns
                 .is_empty()
         );
+    }
+
+    /// Runs `work` and cancels it after half a second; it must end, as stopped, soon after.
+    async fn stops<T: std::fmt::Debug>(
+        token: &CancellationToken,
+        work: impl Future<Output = Result<T, CommandError>>,
+    ) {
+        let started = Instant::now();
+        let cancel = async {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            token.cancel();
+        };
+        let (result, ()) = tokio::join!(work, cancel);
+        assert_eq!(result.unwrap_err().message(), "Stopped by the user.");
+        let elapsed = started.elapsed();
+        println!("stopped {} ms after the cancel", elapsed.as_millis() - 500);
+        assert!(elapsed.as_secs_f32() < 2.5, "{elapsed:?}");
+    }
+
+    const ENDLESS: &str =
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n";
+
+    #[tokio::test]
+    async fn stops_an_endless_sqlite_query() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        run(&pool, "CREATE TABLE t (x)").await.unwrap();
+        let token = CancellationToken::new();
+        stops(
+            &token,
+            run_sqlite(&pool, ENDLESS.to_owned(), MAX_ROWS, &token),
+        )
+        .await;
+        // Same connection (the in-memory table is still there), and no interrupt left behind
+        assert!(run(&pool, "SELECT x FROM t").await.is_ok());
+        // Cancelling afterwards, and before starting
+        let token = CancellationToken::new();
+        let done = run_sqlite(&pool, "SELECT 1".into(), MAX_ROWS, &token).await;
+        token.cancel();
+        assert!(done.is_ok() && run(&pool, "SELECT x FROM t").await.is_ok());
+        let early = run_sqlite(&pool, ENDLESS.to_owned(), MAX_ROWS, &token).await;
+        assert_eq!(early.unwrap_err().message(), "Stopped by the user.");
+    }
+
+    /// Env as `names_postgres_columns_without_rows`. One pooled connection: cancelling mustn't
+    /// need another from the pool.
+    #[tokio::test]
+    #[ignore]
+    async fn stops_postgres_statements() {
+        let url = std::env::var("QLUEPRINT_PG_URL").expect("QLUEPRINT_PG_URL");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await
+            .unwrap();
+        let watch = PgPool::connect(&url).await.unwrap();
+        for sql in [
+            "SELECT pg_sleep(60)",
+            "SELECT * FROM generate_series(1, 2000000000) AS stop_me",
+            "SELECT 1; SELECT pg_sleep(60); SELECT 2",
+        ] {
+            let token = CancellationToken::new();
+            stops(&token, run_postgres(&pool, sql.into(), MAX_ROWS, &token)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let left: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() \
+                 AND state = 'active' AND (query LIKE '%pg_sleep%' OR query LIKE '%stop_me%')",
+            )
+            .fetch_one(&watch)
+            .await
+            .unwrap();
+            assert_eq!(left, 0, "{sql} still running");
+        }
+        let token = CancellationToken::new();
+        let run = |sql: &str| run_postgres(&pool, sql.to_owned(), MAX_ROWS, &token);
+        run("SELECT 1").await.unwrap();
+        token.cancel();
+        let after = CancellationToken::new();
+        let out = run_postgres(&pool, "SELECT 2".into(), MAX_ROWS, &after).await;
+        assert_eq!(out.unwrap().rows, [[Some("2".into())]]);
+    }
+
+    /// Env as `counts_mysql_select_rows_after_use`.
+    #[tokio::test]
+    #[ignore]
+    async fn stops_mysql_statements() {
+        let url = std::env::var("QLUEPRINT_MYSQL_URL").expect("QLUEPRINT_MYSQL_URL");
+        let pool = sqlx::mysql::MySqlPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await
+            .unwrap();
+        let watch = MySqlPool::connect(&url).await.unwrap();
+        let slow = "SELECT count(*) FROM information_schema.columns a, information_schema.columns b, information_schema.columns c /* stop_me */";
+        for sql in [
+            // A killed SLEEP() ends without an error; `DO` then `SELECT SLEEP` covers both
+            "SELECT SLEEP(60) /* stop_me */",
+            slow,
+        ] {
+            let token = CancellationToken::new();
+            let work = run_mysql(&pool, sql.into(), None, MAX_ROWS, &token);
+            // What `execute` does with a read that ended normally after a stop
+            let work = async {
+                let out = work.await?;
+                if token.is_cancelled() {
+                    return Err(cancel::stopped());
+                }
+                Ok(out)
+            };
+            stops(&token, work).await;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let left: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM information_schema.processlist \
+                 WHERE id <> CONNECTION_ID() AND info LIKE '%stop_me%'",
+            )
+            .fetch_one(&watch)
+            .await
+            .unwrap();
+            assert_eq!(left, 0, "{sql} still running");
+        }
+        let token = CancellationToken::new();
+        run_mysql(&pool, "SELECT 1".into(), None, MAX_ROWS, &token)
+            .await
+            .unwrap();
+        token.cancel();
+        let after = CancellationToken::new();
+        let out = run_mysql(&pool, "SELECT 2".into(), None, MAX_ROWS, &after).await;
+        assert_eq!(out.unwrap().rows, [[Some("2".into())]]);
     }
 
     #[test]

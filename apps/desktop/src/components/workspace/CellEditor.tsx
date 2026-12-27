@@ -14,6 +14,7 @@ import { detailsOf, tableKey } from '@/lib/table-details';
 import { databaseOf } from '@/lib/engines';
 import { cn } from '@/lib/utils';
 import { fromDay, toDay, withSeconds } from '@/lib/days';
+import { JsonEditor, type JsonDrafts, type JsonEditorHandle } from './JsonEditor';
 
 type Option = { value: string | null; label?: string | null };
 
@@ -21,7 +22,7 @@ type Option = { value: string | null; label?: string | null };
 export type CellField = {
     /** False for NOT NULL: nothing stages NULL into it */
     nullable: boolean;
-    type: 'text' | 'number' | 'date' | 'datetime' | 'choice' | 'ref';
+    type: 'text' | 'number' | 'date' | 'datetime' | 'choice' | 'ref' | 'json';
     /** A timestamp that stores an instant: the editor offers any time zone and writes the column's */
     zoned?: boolean;
     /** Why the column can't be edited here, when it can't */
@@ -42,6 +43,7 @@ export function fieldOf(
     const nullable = detail?.nullable ?? true;
     // Binary values come back as \x… text, which would be written back as that text
     if (column.kind === 'binary') return { nullable, type: 'text', readOnly: 'Read-only: binary values can’t be edited here' };
+    if (column.kind === 'json') return { nullable, type: 'json' };
     if (detail?.references && detail.referencesColumn) {
         const schema = detail.referencesSchema ?? '';
         const database = databaseOf(engine, at.database, schema);
@@ -95,6 +97,8 @@ type Props = {
     onDone: Done;
     /** The text input's look, which a popover editor's anchor shares */
     className?: string;
+    /** Where the JSON editor keeps edits that weren't applied */
+    drafts?: JsonDrafts;
 };
 
 /** NULL as the grid shows it: a marker, not text */
@@ -106,7 +110,7 @@ export function NullMark() {
  * Edits one value the way its column takes it. Text and numbers are typed: Enter or leaving keeps it,
  * Escape cancels. The rest open a popover anchored here: picking stages the value, Escape cancels.
  */
-export function CellEditor({ value, field, onDone, className }: Props) {
+export function CellEditor({ value, field, onDone, className, drafts }: Props) {
     // Escape unmounts the editor, which can blur it too: only the first ending counts
     const done = useRef(false);
     const finish: Done = (to, refocus) => {
@@ -122,6 +126,7 @@ export function CellEditor({ value, field, onDone, className }: Props) {
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.stopPropagation()}
         >
             {field.type === 'text' || field.type === 'number' ? (
                 <input
@@ -141,6 +146,8 @@ export function CellEditor({ value, field, onDone, className }: Props) {
                     }}
                     className={cn('font-data placeholder:text-fg4', className)}
                 />
+            ) : field.type === 'json' ? (
+                <JsonPopover value={value} field={field} finish={finish} className={className} drafts={drafts} />
             ) : field.type === 'date' || field.type === 'datetime' ? (
                 <DateEditor value={value} field={field} finish={finish} className={className} />
             ) : (
@@ -179,6 +186,57 @@ function Shell({
                 onInteractOutside={onLeave}
             >
                 {children}
+            </PopoverContent>
+        </Popover>
+    );
+}
+
+/** A roomy popover over the cell for a JSON document. Modal, so the grid can't scroll it away */
+function JsonPopover({
+    value,
+    field,
+    finish,
+    className,
+    drafts,
+}: {
+    value: string | null;
+    field: CellField;
+    finish: Done;
+    className?: string;
+    drafts?: JsonDrafts;
+}) {
+    const editor = useRef<JsonEditorHandle>(null);
+    return (
+        <Popover open modal>
+            <PopoverAnchor asChild>
+                <span className={cn('flex items-center truncate font-data', value === null && 'text-fg4', className)}>
+                    <span className="truncate">{value ?? 'NULL'}</span>
+                </span>
+            </PopoverAnchor>
+            <PopoverContent
+                aria-label="Edit JSON"
+                collisionPadding={8}
+                className="flex max-h-[min(60vh,var(--radix-popover-content-available-height))] w-[min(480px,calc(100vw-16px))] flex-col overflow-hidden p-0 font-ui whitespace-normal"
+                // The editor focuses its first row, and the grid takes focus back itself
+                onOpenAutoFocus={(e) => e.preventDefault()}
+                onCloseAutoFocus={(e) => e.preventDefault()}
+                onEscapeKeyDown={(e) => {
+                    e.preventDefault();
+                    editor.current?.escape();
+                }}
+                onInteractOutside={(e) => {
+                    e.preventDefault();
+                    editor.current?.leave();
+                }}
+            >
+                <JsonEditor
+                    ref={editor}
+                    value={value}
+                    nullable={field.nullable}
+                    drafts={drafts}
+                    onApply={(to) => finish(to, true)}
+                    onCancel={() => finish(undefined, true)}
+                />
             </PopoverContent>
         </Popover>
     );

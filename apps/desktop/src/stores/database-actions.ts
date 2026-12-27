@@ -62,7 +62,7 @@ export const useDatabaseActions = create<DatabaseActionsState>()((set, get) => (
             const sql = databaseSql(kind, action);
             // Our own pool on it would otherwise count as someone connected
             if (whole && removes) await commands.closeDatabase(id, action.name);
-            await commands.runQuery(id, sql, request.database, true, false);
+            await commands.runQuery(crypto.randomUUID(), id, sql, request.database, true, false);
             if (removes) {
                 const { database, schema } = targetOf(request);
                 useQuery.getState().retarget(id, database, schema);

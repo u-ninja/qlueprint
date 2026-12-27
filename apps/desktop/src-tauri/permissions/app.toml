@@ -3,7 +3,7 @@
 [[set]]
 identifier = "app-commands"
 description = "Allows every QluePrint command."
-permissions = ["allow-list-databases", "allow-connection-databases", "allow-disconnect", "allow-close-database", "allow-list-schemas", "allow-list-columns", "allow-table-details", "allow-routine-definition", "allow-lookup-rows", "allow-run-query", "allow-apply-edits", "allow-explain-query", "allow-entra-sign-in", "allow-entra-cancel-sign-in",
+permissions = ["allow-list-databases", "allow-connection-databases", "allow-disconnect", "allow-close-database", "allow-list-schemas", "allow-list-columns", "allow-table-details", "allow-routine-definition", "allow-lookup-rows", "allow-run-query", "allow-apply-edits", "allow-cancel-query", "allow-export-query", "allow-explain-query", "allow-entra-sign-in", "allow-entra-cancel-sign-in",
   "allow-list-saved", "allow-connect-and-save", "allow-connect-saved", "allow-forget-saved", "allow-rename-saved", "allow-update-saved", "allow-show-all-databases", "allow-test-connection",
   "allow-list-audit-events", "allow-verify-audit-log", "allow-export-audit-log",
   "allow-docker-status", "allow-discover-local-databases", "allow-local-database-templates",

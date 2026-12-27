@@ -1,55 +1,18 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { CheckIcon, CopyIcon, CloseIcon } from '@/lib/icons';
 import { useCopy } from '@/lib/use-copy';
 import type { ResultColumn } from '@/bindings';
 import { cn, count } from '@/lib/utils';
 import { NullMark } from './CellEditor';
+import { JsonEditor, JsonView, type JsonDrafts } from './JsonEditor';
+import { parseJson, PRETTY, serialize } from '@/lib/json-doc';
 
-// Past this, highlighting every token of pretty-printed JSON costs more than it's worth: shown plain
-const HIGHLIGHT_LIMIT = 200_000;
-
-/** The value as JSON when it is an object or array (a JSON column, or text that holds one) */
-function asJson(value: string): unknown {
+/** The value as a document when it is an object or array held in a text column */
+function asJson(value: string) {
     const start = value.trimStart()[0];
     if (start !== '{' && start !== '[') return undefined;
-    try {
-        return JSON.parse(value);
-    } catch {
-        return undefined;
-    }
-}
-
-// Keys, strings, numbers, true/false/null and punctuation, in the order they appear
-const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],])/g;
-
-/** Pretty JSON, colored with the editor's syntax tokens so it reads like the SQL above it */
-function JsonView({ text }: { text: string }) {
-    if (text.length > HIGHLIGHT_LIMIT) return <>{text}</>;
-    const parts: ReactNode[] = [];
-    let last = 0;
-    for (const m of text.matchAll(JSON_TOKEN)) {
-        const i = m.index;
-        if (i > last) parts.push(text.slice(last, i));
-        const [whole, str, colon, num, word] = m;
-        const color = str
-            ? colon
-                ? 'text-[var(--syn-kw)]'
-                : 'text-[var(--syn-str)]'
-            : num
-              ? 'text-[var(--syn-num)]'
-              : word
-                ? 'text-[var(--syn-fn)]'
-                : 'text-fg4';
-        parts.push(
-            <span key={i} className={color}>
-                {str ?? whole}
-            </span>,
-        );
-        if (colon) parts.push(colon);
-        last = i + whole.length;
-    }
-    parts.push(text.slice(last));
-    return <>{parts}</>;
+    const parsed = parseJson(value);
+    return parsed.ok ? parsed.root : undefined;
 }
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'medium' });
@@ -74,14 +37,25 @@ function readableDate(value: string) {
     return `${dateTime.format(date)} · ${relative.format(Math.round(diff / ms), unit)}`;
 }
 
-type Props = { column: ResultColumn; row: number; value: string | null; onClose: () => void };
+type Props = {
+    column: ResultColumn;
+    row: number;
+    value: string | null;
+    onClose: () => void;
+    /** A JSON cell that can be edited: here, as in the grid */
+    edit?: { nullable: boolean; drafts: JsonDrafts; onApply: (to: string | null) => void };
+};
 
 /** The selected cell's whole value, shown for what it is: JSON formatted, dates readable, long text wrapped */
-export function ValuePanel({ column, row, value, onClose }: Props) {
-    const json = useMemo(() => (value === null ? undefined : asJson(value)), [value]);
+export function ValuePanel({ column, row, value, onClose, edit }: Props) {
+    // A JSON column has the editor, with its own views; text that holds JSON can be read formatted
+    const isJson = column.kind === 'json';
+    const json = useMemo(() => (value === null || isJson ? undefined : asJson(value)), [value, isJson]);
+    // Cancel starts the editor over
+    const [round, setRound] = useState(0);
     const [raw, setRaw] = useState(false);
     const [copied, copyText] = useCopy();
-    const pretty = json !== undefined && !raw ? JSON.stringify(json, null, 2) : null;
+    const pretty = json && !raw ? serialize(json, PRETTY) : null;
     const date = column.kind === 'temporal' && value !== null ? readableDate(value) : undefined;
     const number = column.kind === 'number' && value !== null && value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : undefined;
 
@@ -92,7 +66,7 @@ export function ValuePanel({ column, row, value, onClose }: Props) {
     return (
         <aside
             aria-label={`Value of ${column.name}, row ${row}`}
-            className="flex h-full w-[340px] flex-none flex-col border-l border-border-soft bg-surface"
+            className={cn('flex h-full flex-none flex-col border-l border-border-soft bg-surface', isJson ? 'w-[360px]' : 'w-[340px]')}
         >
             <header className="flex h-10 flex-none items-center gap-2 pr-1.5 pl-3.5 text-xs">
                 <span className="min-w-0 truncate font-medium" title={column.name}>
@@ -136,15 +110,30 @@ export function ValuePanel({ column, row, value, onClose }: Props) {
                 </p>
             )}
 
-            <div className="min-h-0 flex-1 overflow-auto px-3.5 py-2 select-text">
-                {value === null ? (
-                    <NullMark />
-                ) : (
-                    <pre className={cn('font-data leading-5 wrap-anywhere whitespace-pre-wrap', !pretty && 'text-foreground')}>
-                        {pretty ? <JsonView text={pretty} /> : value || <span className="text-fg4">(empty string)</span>}
-                    </pre>
-                )}
-            </div>
+            {isJson && (value !== null || edit) ? (
+                <JsonEditor
+                    // Another cell, or the same one with a new value, is a new document
+                    key={`${row}\0${column.name}\0${value}\0${round}`}
+                    value={value}
+                    nullable={edit?.nullable ?? false}
+                    readOnly={!edit}
+                    drafts={edit?.drafts}
+                    inline
+                    onApply={(to) => (to === undefined ? setRound(round + 1) : edit?.onApply(to))}
+                    onCancel={() => setRound(round + 1)}
+                    className="flex-1 px-2"
+                />
+            ) : (
+                <div className="min-h-0 flex-1 overflow-auto px-3.5 py-2 select-text">
+                    {value === null ? (
+                        <NullMark />
+                    ) : (
+                        <pre className={cn('font-data leading-5 wrap-anywhere whitespace-pre-wrap', !pretty && 'text-foreground')}>
+                            {pretty ? <JsonView text={pretty} /> : value || <span className="text-fg4">(empty string)</span>}
+                        </pre>
+                    )}
+                </div>
+            )}
 
             {value !== null && (
                 <footer className="flex h-8 flex-none items-center gap-3 px-3.5 text-xs text-fg3">

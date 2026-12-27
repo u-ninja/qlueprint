@@ -123,7 +123,14 @@ export const useSchemaEdit = create<SchemaEditState>()(
                 let error: string | null = null;
                 try {
                     for (const change of changes) {
-                        await commands.runQuery(target.connectionId, changeSql(kind, target.schema, change), target.database || null, true, false);
+                        await commands.runQuery(
+                            crypto.randomUUID(),
+                            target.connectionId,
+                            changeSql(kind, target.schema, change),
+                            target.database || null,
+                            true,
+                            false,
+                        );
                         done++;
                     }
                 } catch (e) {

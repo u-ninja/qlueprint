@@ -20,7 +20,9 @@ use tiberius::{
 use tokio::net::TcpStream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
+use tokio_util::sync::CancellationToken;
 
+use crate::cancel::{stopped, unless_stopped};
 use crate::db::{CONNECT_TIMEOUT, CommandError, ErrorCode, MAX_CONNECTIONS, unreachable};
 use crate::entra::TokenSource;
 use crate::query::{ColumnKind, QueryOutput, ResultColumn, hex_text};
@@ -550,8 +552,11 @@ pub(crate) async fn run(
     sql: &str,
     keep: usize,
     first_rows: bool,
+    token: &CancellationToken,
 ) -> Result<QueryOutput, CommandError> {
-    pool.using(true, async |client| {
+    let mut conn = unless_stopped(token, pool.get()).await??;
+    conn.mark_dirty();
+    let work = conn.attempt(async |client| {
         // Where SET ROWCOUNT isn't supported, every row is read as before
         let limited = first_rows
             && match client
@@ -574,8 +579,14 @@ pub(crate) async fn run(
         let mut output = result?;
         output.capped = limited && output.truncated;
         Ok(output)
-    })
-    .await
+    });
+    // Closing the connection is what stops the batch: the server rolls it back. An attention
+    // (`cancel_query`) can't follow a result stream dropped half-read
+    let done = unless_stopped(token, work).await;
+    if done.is_err() {
+        conn.discard();
+    }
+    done.map_err(|_| stopped())?
 }
 
 async fn run_batches(
@@ -699,7 +710,7 @@ pub(crate) async fn catalog_rows(
         .unwrap_or_default())
 }
 
-fn column(c: &tiberius::Column) -> ResultColumn {
+pub(crate) fn column(c: &tiberius::Column) -> ResultColumn {
     let (type_name, kind) = column_type(c.column_type());
     ResultColumn {
         name: c.name().to_owned(),

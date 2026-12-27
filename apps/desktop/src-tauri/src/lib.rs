@@ -16,9 +16,11 @@ const HIDDEN_FLAG: &str = "--hidden";
 const BINDINGS_PATH: &str = "../src/bindings.ts";
 
 mod audit;
+mod cancel;
 mod chrome;
 mod db;
 mod entra;
+mod export;
 mod fonts;
 mod inspect;
 mod local;
@@ -43,6 +45,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             inspect::lookup_rows,
             query::run_query,
             query::apply_edits,
+            cancel::cancel_query,
+            export::export_query,
             plan::explain_query,
             entra::entra_sign_in,
             entra::entra_cancel_sign_in,
@@ -76,7 +80,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             fonts::list_fonts,
         ])
         // Provisioning progress for "Create local database"
-        .events(collect_events![local::LocalProgress])
+        .events(collect_events![
+            local::LocalProgress,
+            export::ExportProgress
+        ])
         // Rejects with CommandError, so callers keep using try/catch.
         .error_handling(ErrorHandlingMode::Throw)
 }

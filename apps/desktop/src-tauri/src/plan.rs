@@ -59,6 +59,7 @@ pub struct PlanNode {
 #[tauri::command]
 #[specta::specta]
 pub async fn explain_query(
+    run_id: String,
     id: String,
     sql: String,
     database: Option<String>,
@@ -77,6 +78,7 @@ pub async fn explain_query(
     let pool = connections.get(&id)?.pool;
     let run = |sql: String| {
         run_audited(
+            &run_id,
             &id,
             sql,
             database.clone(),
@@ -164,7 +166,7 @@ fn unreadable(e: impl std::fmt::Display) -> CommandError {
 /// statement. A `;` inside quotes or a comment doesn't count.
 // shortcut: doesn't know Postgres $$ bodies or MySQL's \' escape, so `;` inside those reads as a
 // second statement; lex them if people explain DO blocks or backslash-escaped strings
-fn one_statement(sql: &str) -> Result<&str, CommandError> {
+pub(crate) fn one_statement(sql: &str) -> Result<&str, CommandError> {
     let bytes = sql.as_bytes();
     let mut end = None;
     let mut i = 0;
@@ -206,7 +208,7 @@ fn one_statement(sql: &str) -> Result<&str, CommandError> {
 /// Same rule as the UI's `rerunnable`, minus SHOW and friends, which can't be explained: one
 /// SELECT, WITH, VALUES or TABLE that names no write. Errs towards refusing (a string that
 /// mentions "update" refuses too), since a wrong yes would run a write.
-fn read_only(statement: &str) -> bool {
+pub(crate) fn read_only(statement: &str) -> bool {
     let lower = statement.to_ascii_lowercase();
     let mut words = lower
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')

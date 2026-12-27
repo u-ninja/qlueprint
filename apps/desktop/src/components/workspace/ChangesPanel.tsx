@@ -25,6 +25,8 @@ import { SchemaChanges } from '@/components/diagram/SchemaChanges';
 import { useEnter } from '@/lib/spring';
 import { cn, count, saveShortcut } from '@/lib/utils';
 import { CellEditor, NullMark, type CellField } from './CellEditor';
+import { diff, parseJson, PRETTY, serialize } from '@/lib/json-doc';
+import { JsonView } from './JsonEditor';
 import { useTableEditing } from './ResultsPanel';
 
 // Hidden until the change is hovered or holds focus, so a keyboard user still reaches every action
@@ -92,6 +94,79 @@ function DiscardButton({
     );
 }
 
+// Changed paths shown per value; the rest are in the full text
+const SHOWN_PATHS = 8;
+
+/** What changed inside a JSON value, path by path, with both documents on demand; `whole` when either isn't one */
+function jsonChanges(from: string | null, to: string | null) {
+    if (from === null || to === null) return undefined;
+    const a = parseJson(from);
+    const b = parseJson(to);
+    return a.ok && b.ok ? { ...diff(a.root, b.root), a: a.root, b: b.root } : undefined;
+}
+
+function JsonChangeList({ found }: { found: NonNullable<ReturnType<typeof jsonChanges>> }) {
+    const [full, setFull] = useState(false);
+    const { changes, more, a, b } = found;
+    const hidden = changes.length - SHOWN_PATHS;
+    return (
+        <>
+            <ul>
+                {changes.slice(0, SHOWN_PATHS).map((c, i) => (
+                    <li key={i} className="flex items-baseline gap-1.5">
+                        <span aria-hidden className="size-1.5 flex-none self-center rounded-full bg-pencil" />
+                        <span className="min-w-0 font-data wrap-anywhere">
+                            <span className="font-medium">{c.path || 'value'}</span>{' '}
+                            {c.from === undefined ? (
+                                <>
+                                    <span className="font-ui text-fg3">added</span> <ins className="text-pencil-text no-underline">{c.to}</ins>
+                                </>
+                            ) : c.to === undefined ? (
+                                <>
+                                    <span className="font-ui text-fg3">removed</span> <del className="text-fg4 decoration-pencil">{c.from}</del>
+                                </>
+                            ) : (
+                                <>
+                                    <del className="text-fg4 decoration-pencil">{c.from}</del>
+                                    <span aria-hidden className="text-fg4">
+                                        {' → '}
+                                    </span>
+                                    <span className="sr-only"> is now </span>
+                                    <ins className="text-pencil-text no-underline">{c.to}</ins>
+                                </>
+                            )}
+                        </span>
+                    </li>
+                ))}
+            </ul>
+            {!changes.length && <p className="text-fg3">Only the layout differs</p>}
+            {(hidden > 0 || more) && <p className="text-fg3">and {more ? 'many more' : `${hidden.toLocaleString()} more`}</p>}
+            <button
+                type="button"
+                aria-expanded={full}
+                onClick={() => setFull(!full)}
+                className="rounded-sm text-fg3 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
+            >
+                {full ? 'Hide full text' : 'Show full text'}
+            </button>
+            {full &&
+                (
+                    [
+                        ['Was', a],
+                        ['Now', b],
+                    ] as const
+                ).map(([label, root]) => (
+                    <div key={label} className="mt-1">
+                        <p className="text-fg3">{label}</p>
+                        <pre className="max-h-48 overflow-auto rounded-md bg-fill px-2 py-1 font-data wrap-anywhere whitespace-pre-wrap select-text">
+                            <JsonView text={serialize(root, PRETTY)} />
+                        </pre>
+                    </div>
+                ))}
+        </>
+    );
+}
+
 /** One changed column: its name, the loaded value struck through, the staged one below it */
 function ChangeLine({
     tabId,
@@ -113,6 +188,8 @@ function ChangeLine({
     // Staging a cell's loaded value takes its change back
     const set = (value: string | null) => useQuery.getState().stageEdits(tabId, [{ pk: row.pk, column, from, to: value }]);
     const canEdit = !!field && !field.readOnly && !disabled;
+    const isJson = field?.type === 'json';
+    const found = useMemo(() => (isJson && row.op !== 'insert' ? jsonChanges(from, to) : undefined), [isJson, row.op, from, to]);
 
     return (
         <li className="group/change grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_auto] items-start gap-x-2 py-1">
@@ -126,12 +203,13 @@ function ChangeLine({
             </button>
             <div className="min-w-0 text-xs leading-5">
                 {/* A new row has no old value */}
-                {row.op !== 'insert' && (
+                {row.op !== 'insert' && !found && (
                     <del title={from ?? 'NULL'} className="block truncate font-data text-fg4 decoration-pencil">
                         <span className="sr-only">was </span>
                         <Value value={cellText(from, field?.options)} />
                     </del>
                 )}
+                {found && <JsonChangeList found={found} />}
                 {editing && field ? (
                     <CellEditor
                         value={to}
@@ -142,7 +220,7 @@ function ChangeLine({
                         }}
                         className="h-5 w-full min-w-0 rounded-sm bg-elev px-1 text-foreground ring-1 ring-ring outline-none"
                     />
-                ) : (
+                ) : found ? null : (
                     <ins className="flex min-w-0 items-center gap-1.5 font-data text-pencil-text no-underline">
                         {/* The grid's staged-cell dot, so the two read as the same thing */}
                         <span aria-hidden className="size-1.5 flex-none rounded-full bg-pencil" />

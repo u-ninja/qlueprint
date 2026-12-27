@@ -17,6 +17,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
 use tauri::State;
 
 use crate::audit::{Audit, EventKind};
+use crate::cancel::Runs;
 use crate::mssql::{self, MssqlLogin, MssqlPool};
 use crate::saved::Saved;
 
@@ -433,6 +434,8 @@ impl Open {
 pub struct Connections {
     // std Mutex, not tokio's: it is only held to insert/clone/remove, never across an await.
     pools: Mutex<HashMap<String, Open>>,
+    /// Statements running now, so they can be stopped
+    pub(crate) runs: Runs,
 }
 
 impl Connections {
@@ -464,6 +467,8 @@ impl Connections {
     }
 
     pub(crate) fn remove(&self, id: &str) -> Option<Open> {
+        // Closing its pool waits for them
+        self.runs.cancel_connection(id);
         self.pools().remove(id)
     }
 }
@@ -562,7 +567,7 @@ pub enum ErrorCode {
     /// The container exited while QluePrint was waiting for it.
     ContainerStopped,
     SampleDataFailed,
-    /// Provisioning was cancelled by the user.
+    /// Stopped by the user: provisioning, or a running query or export.
     Cancelled,
     /// The container or volume isn't one QluePrint created, so it isn't touched.
     NotManaged,

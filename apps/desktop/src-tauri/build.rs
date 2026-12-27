@@ -14,6 +14,8 @@ fn main() {
         "lookup_rows",
         "run_query",
         "apply_edits",
+        "cancel_query",
+        "export_query",
         "explain_query",
         "entra_sign_in",
         "entra_cancel_sign_in",

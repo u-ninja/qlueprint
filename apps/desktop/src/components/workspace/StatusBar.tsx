@@ -200,7 +200,7 @@ export function TableStatusBar({
         const sql = `SELECT COUNT(*) FROM ${qualifiedName(kind, tab.schema, tab.table)}${whereClause(kind, tab.where, tab.filters)}`;
         setTotal({ for: at, total: { state: 'counting' } });
         try {
-            const { rows } = await commands.runQuery(tab.connectionId, sql, tab.database, false, false);
+            const { rows } = await commands.runQuery(crypto.randomUUID(), tab.connectionId, sql, tab.database, false, false);
             setTotal({ for: at, total: { state: 'done', rows: Number(rows[0]?.[0] ?? 0) } });
         } catch (error) {
             setTotal({ for: at, total: { state: 'failed', error: errorMessage(error) } });

@@ -17,6 +17,8 @@ import { GridMenu, RowMenu, openClick, short } from './GridMenu';
 import { ValuePanel } from './ValuePanel';
 import { GridToolbar, type Limit } from './GridToolbar';
 import { CellEditor, type CellField } from './CellEditor';
+import type { JsonDraft, JsonDrafts } from './JsonEditor';
+import { parseJson, type Parsed } from '@/lib/json-doc';
 import { referenceOf, type Related } from '@/lib/table-details';
 import { fillTarget, fillValues, parseTsv, sameRect, toTsv, type Rect } from '@/lib/cell-range';
 import { rowsAsCsv, rowsAsInsert, rowsAsJson } from '@/lib/row-copy';
@@ -328,6 +330,17 @@ export function ResultsGrid({
         return key === undefined ? undefined : editor?.edits[key]?.changes[output.columns[col].name];
     };
     const readable = (value: string | null, c: number) => cellText(value, editor?.field(c)?.options, output.columns[c].kind === 'bool');
+    // JSON edits not applied yet, by row and column: closing the editor or picking another cell keeps them
+    const jsonDrafts = useRef(new WeakMap<Row, Map<number, JsonDraft>>());
+    const draftsFor = (row: Row, col: number): JsonDrafts => ({
+        read: () => jsonDrafts.current.get(row)?.get(col),
+        write: (draft) => {
+            const of = jsonDrafts.current.get(row) ?? new Map<number, JsonDraft>();
+            if (draft) jsonDrafts.current.set(row, of.set(col, draft));
+            else of.delete(col);
+        },
+        left: () => setNotice(`Edits to ${output.columns[col].name} aren’t applied yet. Open the cell to get them back`),
+    });
     const valueAt = (r: number, c: number) => {
         const change = staged(data[r], c);
         return change ? change.to : data[r][c];
@@ -379,13 +392,25 @@ export function ResultsGrid({
     const [notice, setNotice] = useState('');
     useEffect(() => {
         if (!notice) return;
-        const timer = setTimeout(() => setNotice(''), 2500);
+        // Longer for a reason than for a word
+        const timer = setTimeout(() => setNotice(''), notice.length > 40 ? 6000 : 2500);
         return () => clearTimeout(timer);
     }, [notice]);
 
-    /** Stages the cells that can be edited, as one undo step */
-    const stageCells = (cells: { r: number; c: number; to: string | null }[]) =>
-        editor?.stage(cells.filter(({ r, c }) => !lockedAt(r, c)).map(({ r, c, to }) => ({ row: data[r], col: c, to })));
+    /** Stages the cells that can be edited, as one undo step; none when one would put invalid JSON in a JSON column */
+    const stageCells = (cells: { r: number; c: number; to: string | null }[]) => {
+        if (!editor) return;
+        const open = cells.filter(({ r, c }) => !lockedAt(r, c));
+        // A fill repeats values: each is read once
+        const read = new Map<string, Parsed>();
+        for (const { r, c, to } of open) {
+            if (to === null || output.columns[c].kind !== 'json' || to === data[r][c]) continue;
+            const parsed = read.get(to) ?? parseJson(to);
+            read.set(to, parsed);
+            if (!parsed.ok) return setNotice(`Nothing changed: ${output.columns[c].name} needs valid JSON (line ${parsed.line}: ${parsed.message})`);
+        }
+        editor.stage(open.map(({ r, c, to }) => ({ row: data[r], col: c, to })));
+    };
     /** Stages `to(r, c)` into every editable cell of the rectangle, as one undo step; undefined leaves a cell */
     const stageRect = ({ r0, r1, c0, c1 }: Rect, to: (r: number, c: number) => string | null | undefined) => {
         const cells: { r: number; c: number; to: string | null }[] = [];
@@ -405,7 +430,9 @@ export function ResultsGrid({
      * become NULL, as copying wrote NULL as empty; anything past the loaded rows or columns is dropped
      */
     const paste = (text: string, at: Rect) => {
-        const clip = parseTsv(text);
+        // A JSON document into a JSON column is one value, however many lines it takes
+        const whole = text.replace(/\r?\n$/, '');
+        const clip = output.columns[at.c0].kind === 'json' && parseJson(whole).ok ? [[whole]] : parseTsv(text);
         const one = clip.length === 1 && clip[0].length === 1;
         const into = one
             ? at
@@ -574,7 +601,7 @@ export function ResultsGrid({
                 e.shiftKey,
             );
         } else if (e.key === ' ') setPreviewing(!previewing);
-        else if (e.key === 'Enter' && editor && !lockedAt(selected.row, selected.col)) open(selected.row, selected.col);
+        else if ((e.key === 'Enter' || e.key === 'F2') && editor && !lockedAt(selected.row, selected.col)) open(selected.row, selected.col);
         else if (e.key === 'Escape' && multi) pick(selected.row, selected.col);
         else if (e.key === 'Escape' && previewing) setPreviewing(false);
         // ⌘C copies the cell or range, unless the user selected some text to copy instead
@@ -926,6 +953,7 @@ export function ResultsGrid({
                                                                         <CellEditor
                                                                             value={value}
                                                                             field={editor!.field(col)}
+                                                                            drafts={draftsFor(row.original, col)}
                                                                             className="h-full w-full min-w-0 bg-elev px-2.5 text-foreground ring-1 ring-ring outline-none ring-inset"
                                                                             onDone={(to, refocus) => {
                                                                                 setTyping(null);
@@ -1193,6 +1221,15 @@ export function ResultsGrid({
                             column={output.columns[selected.col]}
                             row={selected.row + 1}
                             value={readable(valueAt(selected.row, selected.col), selected.col)}
+                            edit={
+                                output.columns[selected.col].kind === 'json' && !lockedAt(selected.row, selected.col)
+                                    ? {
+                                          nullable: editor!.field(selected.col).nullable,
+                                          drafts: draftsFor(data[selected.row], selected.col),
+                                          onApply: (to) => stageCells([{ r: selected.row, c: selected.col, to }]),
+                                      }
+                                    : undefined
+                            }
                             onClose={() => {
                                 setPreviewing(false);
                                 scrollRef.current?.focus();
