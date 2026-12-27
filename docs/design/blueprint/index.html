@@ -63,7 +63,7 @@ ul { list-style: none; }
 .btn.line { box-shadow: inset 0 0 0 1px var(--rule2); }
 .btn.main { background: var(--blue); color: var(--on-blue); }
 .btn.main:hover { background: color-mix(in srgb, var(--blue) 88%, var(--ink)); }
-.btn:disabled { opacity: .5; cursor: default; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn .count { min-width: 18px; text-align: center; color: var(--pencil-ink); font-weight: 600; }
 .caret { width: 8px; height: 8px; border: solid var(--ink3); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
 
@@ -126,7 +126,8 @@ ul { list-style: none; }
 .r:not(.head):hover { background: var(--hover); }
 .r .null { color: var(--ink3); }
 .r .sel { outline: 2px solid var(--blue); outline-offset: -2px; }
-.r .cell { cursor: default; }
+.r .cell { cursor: cell; }
+.r .cell.locked, .r.gone .cell { cursor: not-allowed; }
 .r .prop { background: var(--pencil-wash); color: var(--pencil-ink); font-weight: 600; }
 .r.added > div { background: var(--pencil-wash); color: var(--pencil-ink); }
 .r.gone > div { color: var(--ink3); text-decoration: line-through; text-decoration-color: var(--pencil); text-decoration-thickness: 1.5px; }
@@ -151,14 +152,16 @@ ul { list-style: none; }
 #wire circle { fill: var(--sheet); stroke: var(--blue); stroke-width: 2.5; }
 
 .sql { flex: none; display: grid; grid-template-columns: 44px 1fr; padding: 10px 0; border-bottom: 1px solid var(--rule2); font: 13px/21px var(--code), 'JetBrains Mono', monospace; font-variant-ligatures: none; }
-.sql .ln { text-align: right; padding-right: 12px; color: var(--ink3); user-select: none; }
+.sql code { cursor: text; }
+.sql .ln { cursor: default; text-align: right; padding-right: 12px; color: var(--ink3); user-select: none; }
 .sql .k { color: var(--kw); font-weight: 600; } .sql .s { color: var(--str); } .sql .m { color: var(--num); } .sql .f { color: var(--fn); }
 .busy { padding: 26px 14px; color: var(--ink2); }
 
 #canvas { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--film); }
 #canvas .area { position: relative; width: 730px; height: 520px; }
-.node { position: absolute; width: 172px; background: var(--sheet); border-radius: 2px; box-shadow: 0 0 0 1.5px var(--ink2); touch-action: none; user-select: none; }
-.node h3 { font-size: 14px; font-weight: 600; height: 30px; line-height: 30px; padding: 0 10px; border-bottom: 1.5px solid var(--ink2); cursor: grab; }
+.node { position: absolute; width: 172px; background: var(--sheet); border-radius: 2px; box-shadow: 0 0 0 1.5px var(--ink2); touch-action: none; user-select: none; cursor: grab; }
+.node:active { cursor: grabbing; }
+.node h3 { font-size: 14px; font-weight: 600; height: 30px; line-height: 30px; padding: 0 10px; border-bottom: 1.5px solid var(--ink2); }
 .node li { height: 23px; line-height: 23px; padding: 0 10px; display: flex; justify-content: space-between; gap: 8px; }
 .node li small { font-size: 13px; color: var(--ink3); }
 .node li:first-child span { font-weight: 600; }
@@ -191,6 +194,10 @@ ul { list-style: none; }
 #foot button { text-decoration: underline; text-underline-offset: 2px; }
 .key { display: inline-block; width: 26px; height: 0; border-top: 2px solid var(--ink); vertical-align: middle; margin-right: 6px; }
 .key.d { border-top: 2px dashed var(--pencil); }
+
+/* Working: the pointer says so wherever it is, and everything still answers */
+body:is(.busy-now, .apply-rows, .apply-schema, .saving), body:is(.busy-now, .apply-rows, .apply-schema, .saving) * { cursor: progress !important; }
+.fonts select { cursor: pointer; }
 
 @media (max-width: 900px) {
     #app { grid-template-columns: 180px minmax(0, 1fr) 0; }
@@ -387,7 +394,7 @@ function itemsView() {
             let inner = v === null || v === '' ? `<span class="null">${row.added && (col.pk || col.n === 'created_at') ? 'auto' : 'NULL'}</span>` : col.fk ? `<span class="fk${on ? ' on' : ''}" data-do="follow">${esc(v)}</span>` : esc(v);
             if (S.edit && sel) inner = `<input data-k="edit" aria-label="${col.n}" value="${esc(v ?? '')}">`;
             const label = ch ? ` aria-label="${esc(v)}, was ${esc(row[col.n] ?? 'NULL')}, not applied"` : '';
-            return `<div role="gridcell" class="cell${col.num ? ' num' : ''}${ch ? ' prop' : ''}${sel ? ' sel' : ''}" data-k="c-${r}-${c}" data-r="${r}" data-c="${c}" tabindex="${sel ? 0 : -1}"${label}${ch ? ` title="Was ${esc(row[col.n] ?? 'NULL')}"` : ''}>${inner}${ch ? EDGE : ''}</div>`;
+            return `<div role="gridcell" class="cell${col.num ? ' num' : ''}${col.pk ? ' locked' : ''}${ch ? ' prop' : ''}${sel ? ' sel' : ''}" data-k="c-${r}-${c}" data-r="${r}" data-c="${c}" tabindex="${sel ? 0 : -1}"${label}${ch ? ` title="Was ${esc(row[col.n] ?? 'NULL')}"` : ''}>${inner}${ch ? EDGE : ''}</div>`;
         }).join('');
         return `<div role="row" class="r${row.added ? ' added' : ''}${gone ? ' gone' : ''}" style="${colsOf(ITEM_COLS)}"${row.added ? ' aria-label="New row, not applied"' : gone ? ' aria-label="Row to delete, not applied"' : ''}>${cells}${row.added ? EDGE : ''}</div>`;
     }).join('');
@@ -592,7 +599,7 @@ const DO = {
     undo(el) { const c = S.changes.find((x) => x.key === +el.dataset.v); if (c && !busy) { undo(c); render(); if (document.activeElement === document.body) ($('#changes .chg button') ?? $('[data-k=hide]')).focus(); } },
     discard(el) { if (busy) return; for (const c of S.changes.filter((c) => c.on === el.dataset.v)) if (S.changes.includes(c)) undo(c); render(); },
     apply(el) { apply(el.dataset.v); },
-    run() { if (S.running) return; S.running = true; render(); setTimeout(() => { S.running = false; render(); say('8 rows'); $('[data-k=run]')?.focus(); }, 500); },
+    run() { if (S.running) return; S.running = true; document.body.classList.add('busy-now'); render(); setTimeout(() => { S.running = false; document.body.classList.remove('busy-now'); render(); say('8 rows'); $('[data-k=run]')?.focus(); }, 500); },
     save() { draw('saving', () => { S.saved = true; say('File saved'); }); },
     reset() { reset(); render(); },
 };

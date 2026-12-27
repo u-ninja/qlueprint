@@ -53,6 +53,21 @@ The plan's amber, `#e3a22c`, is too pale for a line on white, so light uses a da
 - **Built-in fonts to choose from** in the prototype: Barlow Semi Condensed, Geist, Inter, IBM Plex Sans, Atkinson Hyperlegible Next, Source Sans 3 and Roboto Condensed; for SQL, JetBrains Mono, Fira Code and IBM Plex Mono. The owner picks which ones ship. All line up digits in columns with `tabular-nums`.
 - All are under the SIL Open Font License; the files and licences are in `fonts/`.
 
+## Mouse cursor
+
+The cursor says what a click or drag will do. The plain arrow is only for places where nothing happens.
+
+| Cursor | CSS | Where |
+| --- | --- | --- |
+| Hand | `pointer` | Buttons, tabs, menu items, options in lists, tree rows, keys that can be followed, switches |
+| Text | `text` | Fields, the SQL editor, text that can be selected |
+| Cell cross | `cell` | Cells in a table |
+| Not allowed | `not-allowed` | Disabled controls, cells that can't be edited |
+| Open hand, closed while dragging | `grab`, `grabbing` | Tables in the schema graph |
+| Resize arrows | `col-resize`, `row-resize` | Column edges and panel dividers, kept for the whole drag |
+| Cross | `crosshair` | The handle that fills cells |
+| Arrow with a spinner | `progress` | While a query or change runs and the app still answers |
+
 ## Not covered yet
 
 - Only the three screens above. Dialogs, settings, history, local servers and the welcome screen come during rollout.
