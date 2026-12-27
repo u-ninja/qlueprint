@@ -33,7 +33,7 @@
 
 | Agent | Role | Model | Owns |
 | --- | --- | --- | --- |
-| `tai` | Lead UI Designer (Obsidian Flow) | sonnet | The Obsidian Flow visual language in docs/design and docs/design-system.md; Tokens, components and the rules in docs/design-system.md; Tailwind 4 theme variables and light/dark in src/index.css; Icons, engine logos and docs/brand |
+| `tai` | Lead UI Designer (Solid and dashed) | sonnet | The Solid and dashed visual language in docs/design/blueprint and docs/design-system.md; Tokens, components and the rules in docs/design-system.md; Tailwind 4 theme variables and light/dark in src/index.css; Icons, engine logos and docs/brand |
 | `una` | Typography, UX Writing & Localisation Specialist | sonnet | Type scale, quotes, dashes, spacing and numeric alignment; Labels, errors, empty states and confirmations; Internationalisation, locale formatting and right-to-left readiness |
 | `vera` | Interaction, Motion & Research Designer | sonnet | Interaction flows, feedback and motion specs; Src/lib/spring.tsx and every animated transition; Who the users are and what they struggle with: developers, DBAs, occasional database users |
 | `zack` | Accessibility Lead | sonnet | Contrast, target sizes, focus order and reduced-motion in designs before build; Semantic markup, focus, roles and screen-reader behaviour across the UI; Automated and manual accessibility checks |

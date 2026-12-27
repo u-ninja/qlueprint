@@ -157,7 +157,7 @@ Logo files, light and dark, one-colour and the app icon are in [docs/brand](docs
 ## Documentation
 
 - [Product, UX and design system spec](docs/product-spec.md)
-- [Design prototype](docs/design/README.md)
+- [Design and prototypes](docs/design/README.md)
 
 ## License
 

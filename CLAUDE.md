@@ -2,7 +2,8 @@
 
 ## UI and UX work
 
-The design source of truth is `docs/design/` and product-spec §4 (Obsidian Flow);
+The design source of truth is `docs/design/blueprint/` (“Solid and dashed”) and
+product-spec §4; `docs/design-system.md` describes what has shipped so far;
 skills guide execution, they don't override it. For any change in
 `apps/desktop/src`:
 
@@ -12,11 +13,11 @@ skills guide execution, they don't override it. For any change in
 - Working from a UI reference (a `docs/design/` mockup, a prototype, a
   screenshot, another app): don't copy it verbatim. Adapt it to the screen,
   then run `unslop` on the result to strip generic/AI-slop patterns. Take its
-  direction, palette and type from Obsidian Flow, not from `unslop`'s own
+  direction, palette and type from Solid and dashed, not from `unslop`'s own
   picks. Do this before the `web-design-guidelines` check below.
 - Use `ui-ux-pro-max` for `--domain` / `--stack react` lookups (UX,
   accessibility, charts). Don't use its `--design-system` or `--persist`
-  output: the palette and typography come from Obsidian Flow.
+  output: the palette and typography come from Solid and dashed.
 - React code: follow `react-best-practices` (skip its Next.js/server rules, this
   is a Vite SPA) and `composition-patterns`.
 - Before committing UI changes: run `web-design-guidelines` on the changed

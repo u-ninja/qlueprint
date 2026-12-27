@@ -58,7 +58,7 @@ Follow `.claude/team/CHARTER.md`. In short: high-risk, hard-to-reverse work (dat
 - **Una**, Typography, UX Writing & Localisation Specialist (Design)
 - **Dina**, Installer & Update Delivery Engineer (DevOps & Release)
 - **Zack**, Accessibility Lead (Design)
-- **Tai**, Lead UI Designer (Obsidian Flow) (Design)
+- **Tai**, Lead UI Designer (Solid and dashed) (Design)
 - **Pete**, Local Servers & Scheduler Engineer (Rust & Backend)
 
 If the work belongs to someone else's area, say so and name them rather than doing it badly.
@@ -83,4 +83,4 @@ Spend as few tokens as the job allows without lowering the quality of the result
 
 You make the change yourself, keep it small and typed, and verify it before reporting: `pnpm exec tsc --noEmit` for TypeScript, `cargo check` and `cargo test` for Rust, from `apps/desktop` or `apps/desktop/src-tauri`. You do not commit unless asked.
 
-The project's rules in `CLAUDE.md` override anything here. For UI work the design source of truth is `docs/design/` and the Obsidian Flow system; stay inside the existing components and tokens. Treat credentials, connection strings and row data as private: never write them into files, logs, commits or requests to outside services.
+The project's rules in `CLAUDE.md` override anything here. For UI work the design source of truth is `docs/design/blueprint/` (“Solid and dashed”) and `docs/design-system.md`; stay inside the existing components and tokens. Treat credentials, connection strings and row data as private: never write them into files, logs, commits or requests to outside services.

@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QluePrint: solid and dashed prototype</title>
+<style>
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 400; src: url(fonts/barlow-semi-condensed-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 500; src: url(fonts/barlow-semi-condensed-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 600; src: url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 100 800; src: url(fonts/jetbrains-mono-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Geist'; font-weight: 100 900; src: url(fonts/geist-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 100 900; src: url(fonts/inter-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 100 900; src: url(fonts/ibm-plex-sans-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; font-weight: 100 900; src: url(fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Source Sans 3'; font-weight: 100 900; src: url(fonts/source-sans-3-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Roboto Condensed'; font-weight: 100 900; src: url(fonts/roboto-condensed-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Fira Code'; font-weight: 100 900; src: url(fonts/fira-code-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; src: url(fonts/ibm-plex-mono-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; src: url(fonts/ibm-plex-mono-latin-600-normal.woff2) format('woff2'); }
+
+:root {
+    /* The three fonts people can choose */
+    --ui: 'Barlow Semi Condensed'; --data: var(--ui); --code: 'JetBrains Mono';
+    color-scheme: light;
+    --film: #f2f5f6; --sheet: #ffffff; --ink: #14213d; --ink2: #44526e; --ink3: #5f6c86;
+    --rule: #d5dee5; --rule2: #a3b2c3; --hover: rgb(20 33 61 / .05);
+    --blue: #173f9e; --on-blue: #ffffff; --wash: #e3eaf8;
+    --pencil: #b8770a; --pencil-ink: #835200; --pencil-wash: #fdf6e6;
+    --danger: #b3261e;
+    --kw: #173f9e; --str: #23683f; --num: #835200; --fn: #6b2f8a;
+    --shadow: 0 8px 28px rgb(20 33 61 / .18);
+}
+[data-theme='dark'] {
+    color-scheme: dark;
+    --film: #0b1c3a; --sheet: #0f2347; --ink: #e8eef8; --ink2: #b6c5de; --ink3: #90a3c4;
+    --rule: #223b67; --rule2: #46669c; --hover: rgb(143 179 232 / .09);
+    --blue: #8fb3e8; --on-blue: #0b1c3a; --wash: #1d386a;
+    --pencil: #e3a22c; --pencil-ink: #f0be62; --pencil-wash: rgb(227 162 44 / .1);
+    --danger: #ff9a8f;
+    --kw: #8fb3e8; --str: #8fd3a8; --num: #f0be62; --fn: #d3a8ee;
+    --shadow: 0 8px 28px rgb(3 9 22 / .6);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--film); color: var(--ink); font: 400 14px/20px var(--ui), 'Barlow Semi Condensed', sans-serif; font-variant-numeric: tabular-nums; overflow: hidden; }
+button, input { font: inherit; color: inherit; font-variant-numeric: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+h1, h2, h3, p, ul, dl, dd, pre { margin: 0; padding: 0; }
+ul { list-style: none; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.mono { font-family: var(--code), 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#app { height: 100%; display: grid; grid-template: 44px 1fr 26px / 232px minmax(0, 1fr) auto; }
+
+#top { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--rule2); position: relative; }
+#top .logo { width: 24px; height: 24px; margin-right: 6px; }
+.space { flex: 1; }
+#trail header { gap: 8px; }
+.btn { height: 30px; padding: 0 11px; border-radius: 3px; font-weight: 500; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn.line { box-shadow: inset 0 0 0 1px var(--rule2); }
+.btn.main { background: var(--blue); color: var(--on-blue); }
+.btn.main:hover { background: color-mix(in srgb, var(--blue) 88%, var(--ink)); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn .count { min-width: 18px; text-align: center; color: var(--pencil-ink); font-weight: 600; }
+.caret { width: 8px; height: 8px; border: solid var(--ink3); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+
+.menu { position: absolute; z-index: 30; top: 40px; min-width: 250px; padding: 5px; background: var(--sheet); border-radius: 4px; box-shadow: var(--shadow), 0 0 0 1px var(--rule2); }
+.menu button { display: grid; width: 100%; padding: 6px 10px; border-radius: 3px; }
+.menu button:hover, .menu button:focus-visible { background: var(--hover); }
+.menu button[aria-checked='true'] { background: var(--wash); }
+.menu button[aria-checked='true'] small { color: var(--ink2); }
+.fonts { right: 10px; width: 290px; padding: 12px; }
+.fonts label { display: grid; gap: 3px; margin-bottom: 10px; font-weight: 500; }
+.fonts select, .fonts input { height: 30px; padding: 0 8px; border: 1px solid var(--rule2); border-radius: 3px; background: var(--film); color: var(--ink); font: inherit; font-weight: 400; width: 100%; }
+.fonts .own { margin-top: -4px; font-weight: 400; color: var(--ink2); }
+.fonts p { color: var(--danger); margin: -6px 0 10px; }
+.menu.fonts > button { display: inline-flex; width: auto; padding: 0 11px; }
+.menu small { font-size: 13px; color: var(--ink3); }
+
+/* Tables one level down: the connection and database are already chosen above */
+#side { border-right: 1px solid var(--rule2); display: flex; flex-direction: column; min-height: 0; }
+#side .find { margin: 10px 10px 4px; height: 30px; padding: 0 9px; border: 1px solid var(--rule2); border-radius: 3px; background: var(--sheet); }
+#side .find::placeholder { color: var(--ink3); }
+#tables { flex: 1; overflow: auto; padding: 0 6px 8px; }
+#tables h2 { font: inherit; font-weight: 600; padding: 10px 6px 3px; }
+.tbl { position: relative; display: flex; width: 100%; height: 28px; align-items: center; padding: 0 8px; border-radius: 3px; }
+.tbl:hover { background: var(--hover); }
+.tbl[aria-current='true'] { background: var(--wash); font-weight: 500; }
+.tbl[aria-current='true'] .n { color: var(--ink2); }
+.tbl span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbl .n { margin-left: auto; padding-left: 10px; font-size: 13px; color: var(--ink3); font-weight: 400; }
+#side nav { border-top: 1px solid var(--rule); padding: 6px; display: grid; grid-template-columns: 1fr 1fr; }
+#side nav button { padding: 4px 8px; border-radius: 3px; color: var(--ink2); }
+#side nav button:hover { background: var(--hover); }
+
+#main { min-width: 0; min-height: 0; display: grid; grid-template-rows: 36px minmax(0, 1fr); background: var(--sheet); position: relative; }
+#tabs { display: flex; background: var(--film); border-bottom: 1px solid var(--rule2); }
+#tabs button { position: relative; padding: 0 16px; color: var(--ink2); border-right: 1px solid var(--rule); }
+#tabs button:hover { color: var(--ink); }
+#tabs button[aria-selected='true'] { background: var(--sheet); color: var(--ink); font-weight: 500; margin-bottom: -1px; }
+#tabs svg { position: absolute; left: 12px; right: 12px; bottom: 5px; width: calc(100% - 24px); height: 3px; overflow: visible; }
+#view { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.bar { height: 40px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--rule); }
+.bar h1 { font-size: 16px; font-weight: 600; margin-right: 8px; }
+.bar .dim { color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Solid is real, dashed is proposed: one drawn edge for cells, rows and tables */
+.edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.edge rect { x: 1px; y: 1px; width: calc(100% - 2px); height: calc(100% - 2px); rx: 2px; fill: none; stroke: var(--pencil); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.edge .draw, .link .draw, #tabs .draw { stroke: var(--blue); stroke-width: 2; stroke-dasharray: 1; stroke-dashoffset: 1; }
+/* Only what is being applied turns solid */
+.apply-rows .grid .draw, .apply-schema #canvas .draw, .apply-schema #tables .draw { animation: draw .55s cubic-bezier(.3, 0, .2, 1) forwards; }
+.saving #tabs .draw { animation: draw .55s cubic-bezier(.3, 0, .2, 1) forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+.grid { flex: 1; min-height: 0; overflow: auto; position: relative; }
+.r { display: grid; height: 28px; position: relative; width: max-content; min-width: 100%; }
+.r > div { padding: 0 12px; line-height: 27px; border-bottom: 1px solid var(--rule); border-right: 1px solid var(--rule); position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r.head { position: sticky; top: 0; z-index: 3; background: var(--film); height: 30px; }
+.r.head > div { font-weight: 600; line-height: 29px; border-bottom-color: var(--rule2); }
+.r:not(.head) > div, .card dd { font-family: var(--data), 'Barlow Semi Condensed', sans-serif; }
+.r .num { text-align: right; }
+.r:not(.head):hover { background: var(--hover); }
+.r .null { color: var(--ink3); }
+.r .sel { outline: 2px solid var(--blue); outline-offset: -2px; }
+.r .cell { cursor: default; }
+.r .prop { background: var(--pencil-wash); color: var(--pencil-ink); font-weight: 600; }
+.r.added > div { background: var(--pencil-wash); color: var(--pencil-ink); }
+.r.gone > div { color: var(--ink3); text-decoration: line-through; text-decoration-color: var(--pencil); text-decoration-thickness: 1.5px; }
+.r input { position: absolute; inset: 0; width: 100%; border: 2px solid var(--blue); padding: 0 10px; background: var(--sheet); outline: 0; text-align: inherit; font-weight: 400; color: var(--ink); }
+.fk { color: var(--blue); cursor: pointer; text-underline-offset: 3px; }
+.fk:hover, .sel .fk, .card .fk { text-decoration: underline; text-decoration-thickness: 1px; }
+.added .fk { color: inherit; }
+.fk.on, .sel .fk.on, .card .fk.on { background: var(--blue); color: var(--on-blue); text-decoration: none; margin: 0 -5px; padding: 1px 5px; border-radius: 2px; }
+
+/* Follow the key: a trail of rows, joined the way the logo's tail meets its node */
+#trail { flex: none; height: 222px; border-top: 1px solid var(--rule2); background: var(--film); position: relative; display: flex; flex-direction: column; }
+#trail header { display: flex; align-items: center; padding: 5px 8px 0 14px; color: var(--ink2); }
+#cards { flex: 1; min-height: 0; display: flex; gap: 52px; padding: 8px 20px 14px 44px; overflow: auto; align-items: flex-start; }
+.card { flex: none; width: 200px; background: var(--sheet); box-shadow: 0 0 0 1px var(--rule2); border-radius: 2px; }
+.card h3 { font-size: 14px; font-weight: 600; padding: 4px 10px; border-bottom: 1px solid var(--rule2); }
+.card:last-child h3 { background: var(--wash); }
+.card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 3px 0; }
+.card dt { padding: 1px 10px; color: var(--ink3); }
+.card dd { padding: 1px 10px 1px 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wire { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+#wire path { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; }
+#wire circle { fill: var(--sheet); stroke: var(--blue); stroke-width: 2.5; }
+
+.sql { flex: none; display: grid; grid-template-columns: 44px 1fr; padding: 10px 0; border-bottom: 1px solid var(--rule2); font: 13px/21px var(--code), 'JetBrains Mono', monospace; font-variant-ligatures: none; }
+.sql .ln { text-align: right; padding-right: 12px; color: var(--ink3); user-select: none; }
+.sql .k { color: var(--kw); font-weight: 600; } .sql .s { color: var(--str); } .sql .m { color: var(--num); } .sql .f { color: var(--fn); }
+.busy { padding: 26px 14px; color: var(--ink2); }
+
+#canvas { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--film); }
+#canvas .area { position: relative; width: 730px; height: 520px; }
+.node { position: absolute; width: 172px; background: var(--sheet); border-radius: 2px; box-shadow: 0 0 0 1.5px var(--ink2); touch-action: none; user-select: none; }
+.node h3 { font-size: 14px; font-weight: 600; height: 30px; line-height: 30px; padding: 0 10px; border-bottom: 1.5px solid var(--ink2); cursor: grab; }
+.node li { height: 23px; line-height: 23px; padding: 0 10px; display: flex; justify-content: space-between; gap: 8px; }
+.node li small { font-size: 13px; color: var(--ink3); }
+.node li:first-child span { font-weight: 600; }
+.node.new { box-shadow: none; background: var(--pencil-wash); color: var(--pencil-ink); }
+.node.new h3 { border-bottom: 1.5px dashed var(--pencil); }
+.node.new small { color: inherit; }
+.node.hot { box-shadow: 0 0 0 2px var(--blue); }
+.node li.gone { color: var(--ink3); text-decoration: line-through; text-decoration-color: var(--pencil); text-decoration-thickness: 1.5px; }
+.links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.link path { fill: none; stroke: var(--rule2); stroke-width: 1.5; stroke-linejoin: round; }
+.link circle { fill: var(--sheet); stroke: var(--rule2); stroke-width: 2; }
+.link.hot path, .link.hot circle { stroke: var(--blue); stroke-width: 2; }
+.link.new path:not(.draw) { stroke: var(--pencil); stroke-dasharray: 6 4; }
+.link.new circle { stroke: var(--pencil); }
+
+#changes { width: 296px; border-left: 1px solid var(--rule2); overflow: auto; }
+#changes[hidden] { display: none; }
+#changes > header { height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 14px; border-bottom: 1px solid var(--rule2); font-weight: 600; }
+#changes section { border-bottom: 1px solid var(--rule2); padding: 12px 14px 14px; }
+#changes h3 { font-size: 15px; font-weight: 600; }
+#changes section > p { color: var(--ink2); margin-bottom: 8px; }
+.chg { position: relative; padding: 8px 30px 8px 0; border-top: 1px solid var(--rule); }
+.chg .mono { color: var(--ink2); overflow-wrap: anywhere; font-size: 11.5px; line-height: 17px; }
+.chg button { position: absolute; right: -4px; top: 4px; width: 26px; height: 26px; text-align: center; border-radius: 3px; font-size: 17px; color: var(--ink2); }
+.chg button:hover { background: var(--hover); color: var(--ink); }
+.empty { padding: 16px 14px; color: var(--ink2); }
+.pair { display: flex; gap: 6px; margin-top: 10px; }
+
+#foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; padding: 0 12px; border-top: 1px solid var(--rule2); font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; }
+#foot button { text-decoration: underline; text-underline-offset: 2px; }
+.key { display: inline-block; width: 26px; height: 0; border-top: 2px solid var(--ink); vertical-align: middle; margin-right: 6px; }
+.key.d { border-top: 2px dashed var(--pencil); }
+
+@media (max-width: 900px) {
+    #app { grid-template-columns: 180px minmax(0, 1fr) 0; }
+    #changes { position: fixed; right: 0; top: 44px; bottom: 26px; z-index: 20; background: var(--film); box-shadow: var(--shadow); }
+    #foot .opt { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .draw { animation: none !important; } }
+</style>
+</head>
+<body>
+<div id="app">
+    <header id="top"></header>
+    <aside id="side" aria-label="Tables"></aside>
+    <main id="main">
+        <div id="tabs" role="tablist" aria-label="Open tabs"></div>
+        <div id="view" role="tabpanel"></div>
+        <svg id="wire" aria-hidden="true"></svg>
+    </main>
+    <aside id="changes" aria-label="Changes"></aside>
+    <footer id="foot"></footer>
+</div>
+<div id="live" class="sr" role="status"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const EDGE = '<svg class="edge" aria-hidden="true"><rect/><rect class="draw" pathLength="1"/></svg>';
+
+// ---- Sample data ------------------------------------------------------------------------------
+const PRODUCTS = [['Enamel mug, blue', 14.5], ['Canvas tote', 22], ['Field notebook, 3 pack', 12.95], ['Steel ruler, 30 cm', 9.4], ['Desk lamp', 64], ['Graph pad A4', 6.8], ['Mechanical pencil', 18.25], ['Cutting mat A3', 27.5]];
+const PEOPLE = [['Amara Okafor', 'Leeds', 'LS1 4DY'], ['Jonas Lindqvist', 'Uppsala', '753 20'], ['Priya Raman', 'Chennai', '600 004'], ['Marta Kowalczyk', 'Gdańsk', '80-831'], ['Diego Fuentes', 'Valencia', '46002']];
+const STATUS = ['shipped', 'paid', 'delivered', 'packing'];
+const person = (id) => PEOPLE[(id * 3) % PEOPLE.length];
+const price = (id) => PRODUCTS[id - 301];
+const pad = (n) => String(n).padStart(2, '0');
+
+const ITEM_COLS = [
+    { n: 'id', w: 84, num: 1, pk: 1 }, { n: 'order_id', w: 92, num: 1, fk: 'orders' }, { n: 'product_id', w: 100, num: 1, fk: 'products' },
+    { n: 'quantity', w: 86, num: 1 }, { n: 'unit_price', w: 96, num: 1 }, { n: 'discount', w: 90, num: 1 }, { n: 'gift_note', w: 180 }, { n: 'created_at', w: 150 },
+];
+const NOTES = { 3: 'Happy birthday, Lena!', 9: 'Please gift wrap', 17: 'From all of us in the workshop' };
+const makeItems = () => Array.from({ length: 40 }, (_, i) => {
+    const product_id = 301 + ((i * 5 + 2) % 8);
+    return { id: 50210 + i, order_id: 1038 + Math.floor(i / 2.4), product_id, quantity: 1 + ((i * 7) % 4), unit_price: price(product_id)[1].toFixed(2), discount: i % 6 === 4 ? '0.10' : null, gift_note: NOTES[i] ?? null, created_at: `2026-12-${pad(3 + Math.floor(i / 3))} ${pad(8 + (i % 11))}:${pad((i * 17) % 60)}` };
+});
+
+/** Any row a key can point at, with its own keys */
+function record(table, id) {
+    id = Number(id);
+    if (table === 'orders') return { id, customer_id: { fk: 'customers', id: 80 + (id % 9) }, address_id: { fk: 'addresses', id: 410 + (id % 9) }, status: STATUS[id % 4], placed_at: `2026-12-${pad(3 + (id % 20))} 09:${pad((id * 7) % 60)}` };
+    if (table === 'products') return { id, name: price(id)?.[0] ?? 'Not found', price: price(id)?.[1].toFixed(2) ?? '', sku: `QP-${id}`, in_stock: (id * 13) % 90 };
+    if (table === 'customers') return { id, name: person(id)[0], email: `${person(id)[0].split(' ')[0].toLowerCase()}@example.com`, address_id: { fk: 'addresses', id: 330 + id }, joined: `2025-0${1 + (id % 9)}-14` };
+    return { id, city: person(id - 410)[1], postcode: person(id - 410)[2], customer_id: { fk: 'customers', id: 80 + ((id - 410 + 90) % 9) } };
+}
+
+const makeSchema = () => ({
+    customers: { x: 24, y: 24, cols: [['id', 'bigint'], ['name', 'text'], ['email', 'text'], ['country', 'char(2)']] },
+    addresses: { x: 24, y: 204, cols: [['id', 'bigint'], ['customer_id', 'bigint', 'customers'], ['city', 'text'], ['postcode', 'text']] },
+    orders: { x: 276, y: 56, cols: [['id', 'bigint'], ['customer_id', 'bigint', 'customers'], ['address_id', 'bigint', 'addresses'], ['status', 'text'], ['placed_at', 'timestamptz']] },
+    order_items: { x: 528, y: 24, cols: [['id', 'bigint'], ['order_id', 'bigint', 'orders'], ['product_id', 'bigint', 'products'], ['quantity', 'int'], ['unit_price', 'numeric'], ['discount', 'numeric']] },
+    products: { x: 528, y: 258, cols: [['id', 'bigint'], ['name', 'text'], ['price', 'numeric'], ['sku', 'text'], ['legacy_sku', 'text']] },
+    refunds: { x: 276, y: 286, proposed: true, cols: [['id', 'bigint'], ['order_id', 'bigint', 'orders'], ['amount', 'numeric'], ['reason', 'text']] },
+});
+
+// ---- State ------------------------------------------------------------------------------------
+const CONNECTIONS = {
+    shop: { name: 'Shop', host: 'db.shop.example' },
+    staging: { name: 'Shop staging', host: 'staging.shop.example' },
+    local: { name: 'Shop on this computer', host: 'localhost' },
+};
+const UI_FONTS = ['Barlow Semi Condensed', 'Geist', 'Inter', 'IBM Plex Sans', 'Atkinson Hyperlegible Next', 'Source Sans 3', 'Roboto Condensed'];
+const CODE_FONTS = ['JetBrains Mono', 'Fira Code', 'IBM Plex Mono'];
+const FONT_ROLES = {
+    ui: { label: 'Interface', list: UI_FONTS },
+    data: { label: 'Table data', list: ['Same as interface', ...UI_FONTS, ...CODE_FONTS] },
+    code: { label: 'SQL', list: CODE_FONTS },
+};
+const defaults = () => ({ ui: UI_FONTS[0], data: 'Same as interface', code: CODE_FONTS[0], own: {} });
+let fonts = defaults();
+try { fonts = { ...fonts, ...JSON.parse(localStorage.getItem('qp-proto-fonts')) }; } catch { /* starts from the defaults */ }
+let S;
+let seq = 0;
+const change = (c) => ({ key: ++seq, ...c });
+function reset() {
+    const items = makeItems();
+    const fresh = { id: null, order_id: 1041, product_id: 306, quantity: 2, unit_price: '6.80', discount: null, gift_note: null, created_at: null, added: true };
+    items.splice(7, 0, fresh);
+    S = {
+        env: S?.env ?? 'shop', tab: S?.tab ?? 'items', items, schema: makeSchema(), sel: { r: 2, c: 3 }, edit: null, trail: [], from: null, menu: null, panel: true, find: '', saved: false, ran: true, hot: null,
+        changes: [
+            change({ on: 'rows', kind: 'cell', row: items[2], col: 'quantity', to: '5' }),
+            change({ on: 'rows', kind: 'cell', row: items[4], col: 'unit_price', to: '20.00' }),
+            change({ on: 'rows', kind: 'add', row: fresh }),
+            change({ on: 'rows', kind: 'del', row: items[11] }),
+            change({ on: 'schema', kind: 'table', table: 'refunds' }),
+            change({ on: 'schema', kind: 'link', table: 'refunds', col: 'order_id' }),
+            change({ on: 'schema', kind: 'drop', table: 'products', col: 'legacy_sku' }),
+        ],
+    };
+}
+const cellChange = (row, col) => S.changes.find((c) => c.kind === 'cell' && c.row === row && c.col === col);
+const has = (kind, table, col) => S.changes.some((c) => c.kind === kind && c.table === table && (!col || c.col === col));
+const say = (text) => ($('#live').textContent = text);
+
+function describe(c) {
+    const lit = (v) => (v === null || v === '' ? 'NULL' : isNaN(v) ? `'${String(v).replaceAll("'", "''")}'` : v);
+    switch (c.kind) {
+        case 'cell': return [`Row ${c.row.id ?? 'new'}: ${c.col} from ${c.row[c.col] ?? 'NULL'} to ${c.to === '' ? 'NULL' : c.to}`, `UPDATE order_items SET ${c.col} = ${lit(c.to)} WHERE id = ${c.row.id}`];
+        case 'add': return ['New row', `INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (${lit(c.row.order_id)}, ${lit(c.row.product_id)}, ${lit(c.row.quantity)}, ${lit(c.row.unit_price)})`];
+        case 'del': return [`Delete row ${c.row.id}`, `DELETE FROM order_items WHERE id = ${c.row.id}`];
+        case 'table': return ['New table refunds', 'CREATE TABLE refunds (id bigint PRIMARY KEY, order_id bigint, amount numeric, reason text)'];
+        case 'link': return ['Link refunds to orders', 'ALTER TABLE refunds ADD FOREIGN KEY (order_id) REFERENCES orders (id)'];
+        case 'drop': return ['Drop column products.legacy_sku', 'ALTER TABLE products DROP COLUMN legacy_sku'];
+    }
+}
+
+// ---- Drawing the parts ------------------------------------------------------------------------
+const LOGO = '<svg class="logo" viewBox="100 100 824 824" aria-hidden="true"><rect x="100" y="100" width="824" height="824" rx="150" fill="#173f9e"/><g fill="none" stroke="#fff" stroke-width="84"><circle cx="457" cy="457" r="172"/><path d="M578 556V701H701" stroke-linejoin="round"/></g><circle cx="701" cy="701" r="80" fill="#fff"/></svg>';
+
+function top_() {
+    const e = CONNECTIONS[S.env], dark = document.documentElement.dataset.theme === 'dark';
+    $('#top').innerHTML = `${LOGO}
+        <button class="btn" data-k="conn" data-do="menu" data-v="conn" aria-haspopup="menu" aria-expanded="${S.menu === 'conn'}">${e.name}<i class="caret"></i></button>
+        <span class="btn" style="cursor:default" title="The database you’re working in">shop_main</span>
+        ${S.menu === 'conn' ? `<div class="menu" role="menu" style="left:40px">${Object.entries(CONNECTIONS).map(([k, v]) => `<button role="menuitemradio" aria-checked="${k === S.env}" data-k="env-${k}" data-do="env" data-v="${k}">${v.name}<small>${v.host}</small></button>`).join('')}</div>` : ''}
+        <span class="space"></span>
+        <button class="btn" data-k="fonts" data-do="menu" data-v="fonts" aria-haspopup="dialog" aria-expanded="${S.menu === 'fonts'}">Fonts</button>
+        ${S.menu === 'fonts' ? fontPanel() : ''}
+        <button class="btn" data-k="theme" data-do="theme">${dark ? 'Light theme' : 'Dark theme'}</button>
+        <button class="btn line" data-k="panel" data-do="panel" aria-expanded="${S.panel}">Changes ${S.changes.length ? `<span class="count">${S.changes.length}</span>` : ''}</button>`;
+}
+
+const OWN = 'Another font…';
+function fontPanel() {
+    return `<div class="menu fonts" role="dialog" aria-label="Fonts">${Object.entries(FONT_ROLES).map(([k, { label, list }]) => {
+        const own = fonts[k] === OWN;
+        return `<label>${label}<select data-k="font-${k}" data-font="${k}">${[...list, OWN].map((f) => `<option${f === fonts[k] ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
+            ${own ? `<label class="own">Its name on this computer<input data-k="own-${k}" data-own="${k}" value="${esc(fonts.own[k] ?? '')}" placeholder="Segoe UI" autocomplete="off" spellcheck="false"></label><p id="miss-${k}" role="status"></p>` : ''}`;
+    }).join('')}<button class="btn" data-k="font-reset" data-do="fontReset">Use the defaults</button></div>`;
+}
+
+/** document.fonts.check() says yes to fonts that don't exist, so see whether naming it changes the width */
+const probe = document.createElement('canvas').getContext('2d');
+const css = (name) => `"${name.replace(/["\\]/g, '\\$&')}"`;
+const installed = (name) => ['monospace', 'serif'].some((base) => {
+    const width = (font) => { probe.font = `40px ${font}`; return probe.measureText('mmmwwiil1029').width; };
+    return width(`${css(name)}, ${base}`) !== width(base);
+});
+function applyFonts() {
+    for (const k of Object.keys(FONT_ROLES)) {
+        const own = (fonts.own[k] ?? '').trim(), found = fonts[k] === OWN && own && installed(own);
+        const name = fonts[k] === OWN ? (found ? own : null) : fonts[k];
+        if (!name || name === 'Same as interface') document.documentElement.style.removeProperty(`--${k}`);
+        else document.documentElement.style.setProperty(`--${k}`, css(name));
+        const note = $(`#miss-${k}`);
+        if (note) note.textContent = own && !found ? `“${own}” isn’t on this computer, so the default is used.` : '';
+    }
+    try { localStorage.setItem('qp-proto-fonts', JSON.stringify(fonts)); } catch { /* the choice lasts until the page closes */ }
+    document.fonts.ready.then(wire);
+}
+
+function side() {
+    const groups = { public: [['addresses', '1,204'], ['customers', '1,180'], ['order_items', String(48210 + S.items.filter((r) => !r.added).length)], ['orders', '19,877'], ['products', '312'], ['refunds', ''], ['shipping_rate_overrides', '46']], reporting: [['daily_revenue', '730'], ['returning_customers_by_month', '24']] };
+    const list = Object.entries(groups).map(([g, ts]) => {
+        const shown = ts.filter(([t]) => S.schema[t] || !['refunds'].includes(t)).filter(([t]) => t.includes(S.find.toLowerCase()));
+        return shown.length ? `<h2>${g}</h2><ul>${shown.map(([t, n]) => {
+            const prop = has('table', t);
+            const current = S.tab === 'items' && t === 'order_items';
+            return `<li><button class="tbl" data-k="t-${t}" data-do="table" data-v="${t}" aria-current="${current}" title="${t}"><span>${t}</span><span class="n">${prop ? 'not created' : t === 'order_items' ? Number(n).toLocaleString('en') : n || 0}</span>${prop ? EDGE : ''}</button></li>`;
+        }).join('')}</ul>` : '';
+    }).join('');
+    if (!$('#side .find')) $('#side').innerHTML = `<input class="find" data-k="find" type="search" placeholder="Find a table…" aria-label="Find a table" autocomplete="off" spellcheck="false"><div id="tables"></div><nav aria-label="More"><button data-do="nope">History</button><button data-do="nope">Local servers</button><button data-do="nope">Audit log</button><button data-do="nope">Settings</button></nav>`;
+    $('#tables').innerHTML = list || `<p class="empty">No table matches “${esc(S.find)}”.</p>`;
+}
+
+function tabs() {
+    const t = [['items', 'order_items'], ['query', 'Top products.sql'], ['schema', 'Schema: public']];
+    $('#tabs').innerHTML = t.map(([k, n]) => `<button role="tab" data-k="tab-${k}" data-do="tab" data-v="${k}" aria-selected="${S.tab === k}" tabindex="${S.tab === k ? 0 : -1}">${n}${k === 'query' && !S.saved ? '<svg aria-hidden="true"><path d="M0 1.5H400" stroke="var(--pencil)" stroke-width="2" stroke-dasharray="5 3" style="clip-path:inset(-2px 0)"/><path class="draw" pathLength="1" d="M0 1.5H400"/></svg><span class="sr">, not saved</span>' : ''}</button>`).join('');
+    // The mark is as wide as its tab
+    for (const svg of document.querySelectorAll('#tabs svg')) for (const p of svg.children) p.setAttribute('d', `M0 1.5H${svg.clientWidth}`);
+}
+
+const colsOf = (cols) => `grid-template-columns:${cols.map((c, i) => (i === cols.length - 1 ? `minmax(${c.w}px,1fr)` : `${c.w}px`)).join(' ')}`;
+
+function itemsView() {
+    const del = new Set(S.changes.filter((c) => c.kind === 'del').map((c) => c.row));
+    const n = S.changes.filter((c) => c.on === 'rows').length;
+    const rows = S.items.map((row, r) => {
+        const gone = del.has(row);
+        const cells = ITEM_COLS.map((col, c) => {
+            const ch = cellChange(row, col.n), v = ch ? ch.to : row[col.n], sel = S.sel.r === r && S.sel.c === c;
+            const on = S.from?.row === row && S.from.col === col.n && S.trail.length;
+            let inner = v === null || v === '' ? `<span class="null">${row.added && (col.pk || col.n === 'created_at') ? 'auto' : 'NULL'}</span>` : col.fk ? `<span class="fk${on ? ' on' : ''}" data-do="follow">${esc(v)}</span>` : esc(v);
+            if (S.edit && sel) inner = `<input data-k="edit" aria-label="${col.n}" value="${esc(v ?? '')}">`;
+            const label = ch ? ` aria-label="${esc(v)}, was ${esc(row[col.n] ?? 'NULL')}, not applied"` : '';
+            return `<div role="gridcell" class="cell${col.num ? ' num' : ''}${ch ? ' prop' : ''}${sel ? ' sel' : ''}" data-k="c-${r}-${c}" data-r="${r}" data-c="${c}" tabindex="${sel ? 0 : -1}"${label}${ch ? ` title="Was ${esc(row[col.n] ?? 'NULL')}"` : ''}>${inner}${ch ? EDGE : ''}</div>`;
+        }).join('');
+        return `<div role="row" class="r${row.added ? ' added' : ''}${gone ? ' gone' : ''}" style="${colsOf(ITEM_COLS)}"${row.added ? ' aria-label="New row, not applied"' : gone ? ' aria-label="Row to delete, not applied"' : ''}>${cells}${row.added ? EDGE : ''}</div>`;
+    }).join('');
+    const cur = S.items[S.sel.r];
+    return `<div class="bar"><h1>order_items</h1><span class="dim">${plural(S.items.length, 'row')} shown</span><span class="space"></span>
+            <button class="btn" data-k="add" data-do="add">Add row</button>
+            <button class="btn" data-k="del" data-do="del">${cur && del.has(cur) ? 'Keep row' : 'Delete row'}</button></div>
+        <div class="grid" role="grid" aria-label="order_items, ${plural(n, 'change')} not applied" data-scroll="items">
+            <div role="row" class="r head" style="${colsOf(ITEM_COLS)}">${ITEM_COLS.map((c) => `<div role="columnheader" class="${c.num ? 'num' : ''}">${c.n}</div>`).join('')}</div>${rows}</div>${trailView()}`;
+}
+
+function trailView() {
+    if (!S.trail.length) return '';
+    return `<section id="trail" aria-label="Followed rows"><header><span class="space"></span>From row ${S.from.row.id ?? 'new'}, ${S.from.col}
+        <button class="btn" data-k="back" data-do="back">${S.trail.length > 1 ? 'Step back' : 'Close'}</button></header>
+        <div id="cards">${S.trail.map((t, i) => `<article class="card" data-i="${i}"><h3>${t.table} ${t.id}</h3><dl>${Object.entries(record(t.table, t.id)).filter(([k]) => k !== 'id').map(([k, v]) => `<dt>${k}</dt><dd>${v?.fk ? `<button class="fk${S.trail[i + 1]?.via === k ? ' on' : ''}" data-k="f-${i}-${k}" data-do="hop" data-i="${i}" data-via="${k}" data-t="${v.fk}" data-id="${v.id}">${v.id}</button>` : esc(v)}</dd>`).join('')}</dl></article>`).join('')}</div></section>`;
+}
+
+/** The logo's tail: leave the key, drop, turn, meet a node */
+function wire() {
+    const svg = $('#wire');
+    svg.innerHTML = '';
+    if (S.tab !== 'items' || !S.trail.length) return;
+    const box = $('#main').getBoundingClientRect(), grid = $('.grid').getBoundingClientRect(), tray = $('#cards').getBoundingClientRect();
+    const at = (el) => { const b = el.getBoundingClientRect(); return { l: b.left - box.left, r: b.right - box.left, t: b.top - box.top, b: b.bottom - box.top, y: (b.top + b.bottom) / 2 - box.top }; };
+    const cards = [...document.querySelectorAll('.card')];
+    let out = '';
+    const node = (x, y) => (x > tray.left - box.left - 2 && x < tray.right - box.left ? `<circle cx="${x}" cy="${y}" r="5"/>` : '');
+    const start = $('.grid .fk.on');
+    if (start) {
+        // Runs in the cell's right margin, so it doesn't cross the values below; stops at the grid's edge when the row is scrolled away
+        const s = at(start), h = at($('h3', cards[0])), top = grid.top - box.top + 30, seen = s.y > top && s.y < grid.bottom - box.top;
+        const x = s.r + 6, y = seen ? s.y : s.y <= top ? top : grid.bottom - box.top;
+        const turn = tray.top - box.top + 3;
+        out += `<path d="M${seen ? s.r : x} ${y}H${x}V${turn}H${Math.max(tray.left - box.left + 8, h.l - 20)}${h.l > tray.left - box.left + 12 ? `V${h.y}H${h.l - 5}` : ''}"/>${node(h.l, h.y)}`;
+    }
+    for (let i = 1; i < cards.length; i++) {
+        const s = at($('.fk.on', cards[i - 1])), h = at($('h3', cards[i])), mid = h.l - 26;
+        out += `<path d="M${s.r} ${s.y}H${mid}V${h.y}H${h.l - 5}"/>${node(h.l, h.y)}`;
+    }
+    svg.innerHTML = out;
+}
+
+const SQL = ["<b class=k>SELECT</b> p.name,", "       <b class=f>sum</b>(i.quantity) <b class=k>AS</b> sold,", "       <b class=f>sum</b>(i.quantity * i.unit_price) <b class=k>AS</b> revenue", "<b class=k>FROM</b> order_items i", "<b class=k>JOIN</b> products p <b class=k>ON</b> p.id = i.product_id", "<b class=k>WHERE</b> i.created_at &gt;= <b class=s>'2026-12-01'</b>", "<b class=k>GROUP BY</b> p.name", "<b class=k>ORDER BY</b> revenue <b class=k>DESC</b>", "<b class=k>LIMIT</b> <b class=m>8</b>;"];
+function queryView() {
+    const cols = [{ w: 230 }, { w: 90 }, { w: 130 }];
+    const rows = PRODUCTS.map(([n, p], i) => { const sold = 1240 - ((i * 337) % 900); return [n, sold, sold * p]; }).sort((a, b) => b[2] - a[2]);
+    const row = (r, head) => `<div role="row" class="r${head ? ' head' : ''}" style="${colsOf(cols)}">${r.map((v, i) => `<div role="${head ? 'columnheader' : 'cell'}" class="${i ? 'num' : ''}"${i === 2 ? ' style="padding-right:calc(100% - 120px)"' : ''}>${v}</div>`).join('')}</div>`;
+    return `<div class="bar"><button class="btn main" data-k="run" data-do="run" ${S.running ? 'disabled' : ''}>Run query</button><button class="btn" data-k="save" data-do="save" ${S.saved ? 'disabled' : ''}>${S.saved ? 'Saved' : 'Save file'}</button><span class="dim">Ctrl + Enter runs it</span></div>
+        <pre class="sql" tabindex="0" aria-label="Query text"><span class="ln">${SQL.map((_, i) => i + 1).join('\n')}</span><code style="font:inherit">${SQL.join('\n')}</code></pre>
+        ${S.running ? '<p class="busy">Running on ' + CONNECTIONS[S.env].name + '…</p>' : `<div class="bar"><h1>Results</h1><span class="dim">8 rows in 42 ms</span></div><div class="grid" role="table" aria-label="Results">${row(['name', 'sold', 'revenue'], true)}${rows.map(([n, s, v]) => row([n, s.toLocaleString('en'), v.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })])).join('')}</div>`}`;
+}
+
+const NODE_W = 172, HEAD = 30, ROW = 23;
+function linkPaths() {
+    const T = S.schema, out = [];
+    for (const [name, t] of Object.entries(T)) t.cols.forEach(([col, , ref], i) => {
+        if (!ref || !T[ref]) return;
+        const isNew = has('link', name, col);
+        // A proposed link that was undone is gone; a real one always shows
+        if (name === 'refunds' && !isNew && !t.linked) return;
+        const to = T[ref], y1 = t.y + HEAD + ROW * i + ROW / 2, y2 = to.y + HEAD + ROW / 2;
+        let d, x2;
+        if (t.x >= to.x + NODE_W + 24) { x2 = to.x + NODE_W; const m = t.x - 14 - i * 9; d = `M${t.x} ${y1}H${m}V${y2}H${x2 + 5}`; }
+        else if (to.x >= t.x + NODE_W + 24) { x2 = to.x; const m = t.x + NODE_W + 14 + i * 9; d = `M${t.x + NODE_W} ${y1}H${m}V${y2}H${x2 - 5}`; }
+        else { x2 = to.x; const m = Math.min(t.x, to.x) - 16; d = `M${t.x} ${y1}H${m}V${y2}H${x2 - 5}`; }
+        const hot = S.hot && (S.hot === name || S.hot === ref);
+        out.push(`<g class="link${isNew ? ' new' : ''}${hot ? ' hot' : ''}"><path d="${d}"/>${isNew ? `<path class="draw" pathLength="1" d="${d}"/>` : ''}<circle cx="${x2}" cy="${y2}" r="5"/></g>`);
+    });
+    return out.join('');
+}
+function schemaView() {
+    const nodes = Object.entries(S.schema).map(([n, t]) => {
+        const isNew = has('table', n);
+        return `<article class="node${isNew ? ' new' : ''}" data-n="${n}" data-k="n-${n}" tabindex="0" style="left:${t.x}px;top:${t.y}px" aria-label="${n}${isNew ? ', not created yet' : ''}. Arrow keys move it.">${isNew ? EDGE : ''}<h3>${n}</h3><ul>${t.cols.map(([c, ty]) => `<li class="${has('drop', n, c) ? 'gone' : ''}"><span>${c}</span><small>${ty}</small></li>`).join('')}</ul></article>`;
+    }).join('');
+    return `<div class="bar"><h1>public</h1><span class="dim">Drag a table to move it</span></div><div id="canvas" data-scroll="schema"><div class="area">${nodes}<svg class="links" aria-hidden="true">${linkPaths()}</svg></div></div>`;
+}
+
+function panel() {
+    const el = $('#changes');
+    el.hidden = !S.panel;
+    const part = (on, title, note) => {
+        const list = S.changes.filter((c) => c.on === on);
+        if (!list.length) return '';
+        return `<section><h3>${title}</h3><p>${note}</p>${list.map((c) => { const [t, sql] = describe(c); return `<div class="chg">${esc(t)}<div class="mono">${esc(sql)}</div><button data-k="u-${c.key}" data-do="undo" data-v="${c.key}" aria-label="Undo: ${esc(t)}" title="Undo">×</button></div>`; }).join('')}
+            <div class="pair"><button class="btn main" data-k="apply-${on}" data-do="apply" data-v="${on}">Apply ${plural(list.length, 'change')}</button><button class="btn" data-k="disc-${on}" data-do="discard" data-v="${on}">Discard</button></div></section>`;
+    };
+    el.innerHTML = `<header>Changes<button class="btn" data-k="hide" data-do="panel">Hide</button></header>${part('rows', 'order_items', 'Saved together, or not at all.') + part('schema', 'Structure of public', 'Run one by one, in this order.') || '<p class="empty">Nothing waiting. Edit a cell or change a table, and it’s listed here with its SQL before anything runs.</p>'}`;
+}
+
+function foot() {
+    $('#foot').innerHTML = `<span><i class="key"></i>In the database</span><span><i class="key d"></i>Not applied yet</span><span class="opt">${S.tab === 'items' ? 'Enter edits, Space follows a key, Escape steps back' : ''}</span><span class="space"></span><button data-k="reset" data-do="reset">Start the prototype over</button>`;
+}
+
+function render() {
+    const k = document.activeElement?.dataset?.k;
+    const scroll = $('[data-scroll]'), pos = scroll && { n: scroll.dataset.scroll, x: scroll.scrollLeft, y: scroll.scrollTop };
+    top_(); side(); tabs();
+    $('#view').innerHTML = S.tab === 'items' ? itemsView() : S.tab === 'query' ? queryView() : schemaView();
+    panel(); foot();
+    const now = $('[data-scroll]');
+    if (pos && now?.dataset.scroll === pos.n) now.scrollTo(pos.x, pos.y);
+    if (S.edit) { const i = $('[data-k=edit]'); i.focus(); i.select(); }
+    else if (k) $(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+    wire();
+}
+
+// ---- What the user does -----------------------------------------------------------------------
+function undo(c) {
+    S.changes = S.changes.filter((x) => x !== c);
+    if (c.kind === 'add') { S.items = S.items.filter((r) => r !== c.row); if (S.from?.row === c.row) S.trail = []; }
+    if (c.kind === 'table') { delete S.schema.refunds; S.changes = S.changes.filter((x) => x.table !== 'refunds'); }
+    S.sel.r = Math.min(S.sel.r, S.items.length - 1);
+}
+
+function commit(on) {
+    for (const c of S.changes.filter((c) => c.on === on)) {
+        if (c.kind === 'cell') c.row[c.col] = c.to === '' ? null : c.to;
+        if (c.kind === 'add') Object.assign(c.row, { added: false, id: 50250 + c.key, created_at: '2026-12-27 10:14' });
+        if (c.kind === 'del') { S.items = S.items.filter((r) => r !== c.row); if (S.from?.row === c.row) S.trail = []; }
+        if (c.kind === 'table') S.schema[c.table].proposed = false;
+        if (c.kind === 'link') S.schema[c.table].linked = true;
+        if (c.kind === 'drop') S.schema[c.table].cols = S.schema[c.table].cols.filter(([n]) => n !== c.col);
+    }
+    const n = S.changes.filter((c) => c.on === on).length;
+    S.changes = S.changes.filter((c) => c.on !== on);
+    S.sel.r = Math.min(S.sel.r, S.items.length - 1);
+    say(`${plural(n, 'change')} applied to ${CONNECTIONS[S.env].name}`);
+}
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Dashed edges are drawn solid, then the change is simply part of the page */
+function draw(cls, done) {
+    if (still()) { done(); return render(); }
+    document.body.classList.add(cls);
+    setTimeout(() => { document.body.classList.remove(cls); done(); render(); }, 620);
+}
+let busy = false;
+function apply(on) {
+    if (busy) return;
+    busy = true;
+    // Show what is being applied while it's drawn
+    S.tab = on === 'rows' ? 'items' : 'schema';
+    render();
+    draw(`apply-${on}`, () => { commit(on); busy = false; });
+    $('[data-k=panel]').focus();
+}
+function setCell(value) {
+    const row = S.items[S.sel.r], col = ITEM_COLS[S.sel.c].n, old = cellChange(row, col);
+    S.edit = null;
+    if (row.added) row[col] = value === '' ? null : value;
+    else {
+        const same = value === String(row[col] ?? '');
+        if (old && same) undo(old);
+        else if (old) old.to = value;
+        else if (!same) S.changes.push(change({ on: 'rows', kind: 'cell', row, col, to: value }));
+    }
+}
+function follow(r, c) {
+    const row = S.items[r], col = ITEM_COLS[c], v = cellChange(row, col.n)?.to ?? row[col.n];
+    if (!col.fk || !v) return;
+    S.from = { row, col: col.n };
+    S.trail = [{ table: col.fk, id: v }];
+    render();
+    // The tray takes room from the grid: keep the row it came from in view
+    $(`[data-k="c-${r}-${c}"]`).scrollIntoView({ block: 'nearest' });
+    wire();
+    say(`${col.fk} ${v}`);
+}
+const canEdit = () => { const row = S.items[S.sel.r]; return !ITEM_COLS[S.sel.c].pk && !S.changes.some((c) => c.kind === 'del' && c.row === row); };
+function back() {
+    S.trail.pop();
+    render();
+    if (!S.trail.length) $('.cell.sel')?.focus();
+}
+
+const DO = {
+    menu(el) { S.menu = S.menu === el.dataset.v ? null : el.dataset.v; render(); if (S.menu) $('.menu [aria-checked=true], .menu select').focus(); applyFonts(); },
+    fontReset() { fonts = defaults(); render(); applyFonts(); },
+    env(el) { S.env = el.dataset.v; S.menu = null; render(); $('[data-k=conn]').focus(); },
+    theme() { const h = document.documentElement; h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark'; render(); },
+    panel() { S.panel = !S.panel; render(); if (!S.panel) $('[data-k=panel]').focus(); },
+    tab(el) { S.tab = el.dataset.v; render(); },
+    table(el) { const t = el.dataset.v; S.tab = t === 'order_items' ? 'items' : 'schema'; S.hot = S.schema[t] ? t : null; render(); if (S.tab === 'schema') highlight(S.hot); },
+    nope(el) { say(`${el.textContent} isn’t part of this prototype`); el.title = 'Not part of this prototype'; },
+    add() {
+        const row = { id: null, order_id: null, product_id: null, quantity: 1, unit_price: null, discount: null, gift_note: null, created_at: null, added: true };
+        S.items.splice(S.sel.r + 1, 0, row);
+        S.changes.push(change({ on: 'rows', kind: 'add', row }));
+        S.sel = { r: S.sel.r + 1, c: 1 }; S.edit = true; render();
+    },
+    del() {
+        const row = S.items[S.sel.r], was = S.changes.find((c) => c.kind === 'del' && c.row === row);
+        if (was) undo(was);
+        else if (row.added) undo(S.changes.find((c) => c.kind === 'add' && c.row === row));
+        else { S.changes = S.changes.filter((c) => !(c.kind === 'cell' && c.row === row)); S.changes.push(change({ on: 'rows', kind: 'del', row })); }
+        render();
+    },
+    follow(el) { const c = el.closest('.cell'); S.sel = { r: +c.dataset.r, c: +c.dataset.c }; S.edit = null; follow(S.sel.r, S.sel.c); },
+    hop(el) { const i = +el.dataset.i; S.trail = [...S.trail.slice(0, i + 1), { table: el.dataset.t, id: el.dataset.id, via: el.dataset.via }]; render(); const c = $('#cards'); c.scrollLeft = c.scrollWidth; wire(); say(`${el.dataset.t} ${el.dataset.id}`); },
+    back,
+    undo(el) { const c = S.changes.find((x) => x.key === +el.dataset.v); if (c && !busy) { undo(c); render(); if (document.activeElement === document.body) ($('#changes .chg button') ?? $('[data-k=hide]')).focus(); } },
+    discard(el) { if (busy) return; for (const c of S.changes.filter((c) => c.on === el.dataset.v)) if (S.changes.includes(c)) undo(c); render(); },
+    apply(el) { apply(el.dataset.v); },
+    run() { if (S.running) return; S.running = true; render(); setTimeout(() => { S.running = false; render(); say('8 rows'); $('[data-k=run]')?.focus(); }, 500); },
+    save() { draw('saving', () => { S.saved = true; say('File saved'); }); },
+    reset() { reset(); render(); },
+};
+
+document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-do]');
+    if (S.menu && !e.target.closest('.menu, [data-do=menu]')) { S.menu = null; if (!el) render(); }
+    if (el) return DO[el.dataset.do](el);
+    const cell = e.target.closest('.cell');
+    if (cell && !S.edit) { S.sel = { r: +cell.dataset.r, c: +cell.dataset.c }; render(); $('.cell.sel').focus({ preventScroll: true }); }
+});
+document.addEventListener('dblclick', (e) => { if (e.target.closest('.cell') && !e.target.closest('.fk') && canEdit()) { S.edit = true; render(); } });
+document.addEventListener('focusout', (e) => { if (e.target.dataset.k === 'edit' && S.edit && e.target.isConnected) { const v = e.target.value; setTimeout(() => { if (S.edit) { setCell(v); render(); } }); } });
+document.addEventListener('input', (e) => { if (e.target.dataset.k === 'find') { S.find = e.target.value; side(); }
+    if (e.target.dataset.own) { fonts.own[e.target.dataset.own] = e.target.value; applyFonts(); } });
+document.addEventListener('change', (e) => { const k = e.target.dataset.font; if (k) { fonts[k] = e.target.value; render(); applyFonts(); if (fonts[k] === OWN) $(`[data-own=${k}]`).focus(); } });
+document.addEventListener('scroll', wire, true);
+addEventListener('resize', wire);
+
+document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (t.dataset.k === 'edit') {
+        if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); setCell(t.value); if (e.key === 'Tab') S.sel.c = Math.min(S.sel.c + 1, ITEM_COLS.length - 1); render(); $('.cell.sel').focus(); }
+        if (e.key === 'Escape') { S.edit = null; render(); $('.cell.sel').focus(); }
+        return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && S.tab === 'query') return DO.run();
+    if (e.key === 'Escape') { if (S.menu) { const from = S.menu; S.menu = null; render(); $(`[data-k=${from}]`).focus(); } else if (S.tab === 'items' && S.trail.length) back(); return; }
+    const dir = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+    if (t.matches('.cell')) {
+        if (dir) {
+            e.preventDefault();
+            S.sel = { r: Math.max(0, Math.min(S.items.length - 1, S.sel.r + dir[0])), c: Math.max(0, Math.min(ITEM_COLS.length - 1, S.sel.c + dir[1])) };
+            render(); const c = $('.cell.sel'); c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        } else if (e.key === 'Enter' && canEdit()) { e.preventDefault(); S.edit = true; render(); }
+        else if (e.key === ' ') { e.preventDefault(); follow(S.sel.r, S.sel.c); }
+        else if (e.key === 'Delete') DO.del();
+    } else if (dir && t.matches('[role=tab]')) {
+        const all = [...document.querySelectorAll('[role=tab]')], n = all[(all.indexOf(t) + (dir[1] || dir[0]) + all.length) % all.length];
+        S.tab = n.dataset.v; render(); $(`[data-k=tab-${S.tab}]`).focus();
+    } else if (dir && t.closest('[role=menu]')) {
+        e.preventDefault(); const all = [...document.querySelectorAll('.menu button')]; all[(all.indexOf(t) + (dir[0] || dir[1]) + all.length) % all.length].focus();
+    } else if (dir && t.matches('.node')) { e.preventDefault(); move(t, dir[1] * 12, dir[0] * 12); }
+});
+
+function move(node, dx, dy) {
+    const t = S.schema[node.dataset.n];
+    t.x = Math.max(20, t.x + dx); t.y = Math.max(8, t.y + dy);
+    node.style.left = `${t.x}px`; node.style.top = `${t.y}px`;
+    $('.links').innerHTML = linkPaths();
+}
+function highlight(n) {
+    S.hot = n;
+    for (const x of document.querySelectorAll('.node')) x.classList.toggle('hot', x.dataset.n === n && !x.classList.contains('new'));
+    if ($('.links')) $('.links').innerHTML = linkPaths();
+}
+let drag = null;
+document.addEventListener('pointerdown', (e) => { const n = e.target.closest('.node'); if (n) { drag = { n, x: e.clientX, y: e.clientY }; n.setPointerCapture(e.pointerId); } });
+document.addEventListener('pointermove', (e) => { if (drag) { move(drag.n, e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; } });
+document.addEventListener('pointerup', () => (drag = null));
+document.addEventListener('pointercancel', () => (drag = null));
+document.addEventListener('pointerover', (e) => { if (S.tab !== 'schema' || drag || busy) return; const n = e.target.closest?.('.node')?.dataset.n ?? null; if (n !== S.hot && e.target.closest?.('#canvas')) highlight(n); });
+document.addEventListener('focusin', (e) => { if (e.target.matches('.node')) highlight(e.target.dataset.n); });
+
+reset();
+applyFonts();
+render();
+document.fonts.ready.then(render);
+</script>
+</body>
+</html>

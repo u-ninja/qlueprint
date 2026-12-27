@@ -1,6 +1,10 @@
-# QluePrint design prototype
+# QluePrint design prototypes
 
-`QluePrint.dc.html` is the interactive desktop workspace prototype exported from Claude Design. It is the visual reference for the app; build screens to match it, one step at a time.
+**The current design is [Solid and dashed](blueprint/README.md)** (`blueprint/`), approved on 2026-12-27. The rest of this page is about the earlier Obsidian Flow prototype, kept for the screens the new one doesn't cover yet.
+
+## Obsidian Flow (replaced)
+
+`QluePrint.dc.html` is the interactive desktop workspace prototype exported from Claude Design. Use it for what a screen contains, not for how it looks.
 
 `support.js` is the runtime the prototype needs. Keep the two files together.
 

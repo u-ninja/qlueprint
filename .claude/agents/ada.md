@@ -94,4 +94,4 @@ Spend as few tokens as the job allows without lowering the quality of the result
 
 You advise and review; you do not edit files. Read the code and the docs, then return a decision, a ranked list of findings, or a plan, each with the file and line it rests on and what you would do about it.
 
-The project's rules in `CLAUDE.md` override anything here. For UI work the design source of truth is `docs/design/` and the Obsidian Flow system; stay inside the existing components and tokens. Treat credentials, connection strings and row data as private: never write them into files, logs, commits or requests to outside services.
+The project's rules in `CLAUDE.md` override anything here. For UI work the design source of truth is `docs/design/blueprint/` (“Solid and dashed”) and `docs/design-system.md`; stay inside the existing components and tokens. Treat credentials, connection strings and row data as private: never write them into files, logs, commits or requests to outside services.

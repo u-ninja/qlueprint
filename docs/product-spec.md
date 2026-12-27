@@ -4,7 +4,7 @@
 | --------------------- | --------------------------------------------------------------------------------------- |
 | **Status**            | Product and engineering specification                                                   |
 | **Product**           | QluePrint                                                                              |
-| **Design language**   | Obsidian Flow                                                                           |
+| **Design language**   | Solid and dashed                                                                        |
 | **Primary platform**  | Windows desktop first; architecture must remain cross-platform                          |
 | **Application model** | Local-first desktop application with optional cloud collaboration                       |
 | **Audience**          | Individual developers, database administrators, engineering teams, and enterprise users |
@@ -155,7 +155,7 @@ A single user must be able to use QluePrint indefinitely without ever signing in
 
 ### 3.1 Primary navigation
 
-Use a compact, persistent left navigation rail with these destinations:
+The explorer is the only sidebar; there is no icon rail. The connection and database are chosen in the top bar, so tables are the explorer's first level. The other destinations are words at its foot. Between them they cover:
 
 1. **Explorer** — connections, databases, schemas, tables, views, functions, indexes.
 2. **Connections** — saved connections and connection management.
@@ -167,7 +167,7 @@ Use a compact, persistent left navigation rail with these destinations:
 8. **Collaborate** — shared workspaces, members, invitations, and live sessions. Signed out, this shows what collaboration offers and a sign-in action.
 9. **Settings** — application preferences, themes, shortcuts, drivers, security, and updates.
 
-The navigation may collapse to icons, but tooltips and accessible labels must remain available.
+The sidebar may be hidden; every destination stays reachable from the menus and the command palette.
 
 ### 3.2 Global application chrome
 
@@ -206,7 +206,9 @@ Although desktop is the primary target, the layout must handle smaller windows:
 - Avoid horizontal overflow in dialogs and settings.
 - Ensure tables use horizontal scrolling or column visibility controls where necessary.
 
-## 4. Design system — Obsidian Flow
+## 4. Design system — Solid and dashed
+
+**Solid is real, dashed is proposed.** What is in the database has solid edges. Anything the user has changed but not applied is dashed, in the one colour kept for it (amber), and removals are struck through. Applying a change draws its dashed line solid. The approved prototype, exact colours, type and rollout order are in [docs/design/blueprint](design/blueprint/README.md).
 
 ### 4.1 Design goals
 
@@ -252,48 +254,49 @@ Use semantic design tokens. Components consume semantic tokens rather than hardc
 
 **Dark theme direction**
 
-- App background: deep graphite / charcoal.
-- Primary surface: slightly lighter graphite.
-- Elevated surface: distinct charcoal.
-- Borders: subtle neutral grey.
+- App background: Prussian blue.
+- Primary and elevated surfaces: one step lighter Prussian blue.
+- Borders: muted blue.
 - Primary text: soft white, not pure white everywhere.
-- Secondary text: cool muted grey.
-- Primary accent: restrained electric blue.
+- Secondary text: pale muted blue.
+- Primary accent: pale line blue, with dark text on it.
 - Success: accessible green.
-- Warning: amber.
+- Proposed changes: amber, used for nothing else.
 - Danger: red.
 - Information: blue or cyan with sufficient contrast.
 
 **Light theme direction**
 
-- App background: cool off-white or very light neutral.
+- App background: cool drafting-film grey.
 - Primary surface: white.
 - Elevated surface: white with subtle border or shadow.
-- Borders: light neutral grey.
-- Primary text: dark graphite.
+- Borders: cool blue-grey.
+- Primary text: dark blue ink.
 - Secondary text: muted slate.
-- Primary accent: a deeper blue than the dark theme accent to preserve contrast.
+- Primary accent: the logo's blueprint blue.
 - Status colors tuned separately for light surfaces.
 
 Do not simply invert dark theme colors. The light theme needs its own contrast and elevation decisions.
 
 **Semantic token groups**
 
-`background`, `foreground`, `surface`, `surface-elevated`, `surface-muted`, `surface-hover`, `surface-selected`, `border`, `border-strong`, `input`, `ring`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `success`, `warning`, `danger`, `info`, `editor-background`, `editor-foreground`, `grid-header`, `grid-row-hover`, `grid-row-selected`, `focus`.
+`background`, `foreground`, `surface`, `surface-elevated`, `surface-muted`, `surface-hover`, `surface-selected`, `border`, `border-strong`, `input`, `ring`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `proposed`, `success`, `danger`, `info`, `editor-background`, `editor-foreground`, `grid-header`, `grid-row-hover`, `grid-row-selected`, `focus`.
 
 Maintain WCAG 2.2 AA contrast for normal text and interactive controls wherever applicable. Do not use color alone to convey status.
 
 ### 4.4 Typography
 
-Use a clean, highly legible UI typeface such as Inter or a system-native equivalent. Use a monospaced font such as JetBrains Mono for SQL and code.
+Barlow Semi Condensed is the default for the interface and table data, and JetBrains Mono for SQL and code. Digits always line up in columns (tabular figures).
+
+The user can choose the interface, table data and SQL fonts separately: from fonts that come with the app and work offline, or by naming one installed on their computer.
 
 Compact type scale:
 
 | Size     | Use                                                           |
 | -------- | ------------------------------------------------------------- |
 | 11–12 px | Dense metadata and secondary labels, only where still legible |
-| 13 px    | Compact control and table text                                |
-| 14 px    | Default application text                                      |
+| 13 px    | Compact control text                                          |
+| 14 px    | Default application and table text                            |
 | 16 px    | Section titles and prominent control labels                   |
 | 18–20 px | Dialog and panel headings                                     |
 | Larger   | Only for onboarding or empty-state headlines                  |
