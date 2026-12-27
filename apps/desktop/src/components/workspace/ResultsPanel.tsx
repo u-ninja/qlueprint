@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
-import { CircleAlert, TriangleAlert } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { ProblemIcon, WarningIcon } from '@/lib/icons';
 import type { PlanNode, QueryPlan } from '@/bindings';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Skeleton } from '@/components/ui/loading';
+import { MenubarItem } from '@/components/ui/menubar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { schemasOf } from '@/components/shell/Explorer';
 import { useConnections, type Connection } from '@/stores/connections';
@@ -33,8 +34,10 @@ import { sourceTable } from '@/lib/columns';
 import { tableKey, useTableDetails, type Related } from '@/lib/table-details';
 import { ResultsGrid, type Editor } from './ResultsGrid';
 import { useFields } from './CellEditor';
+import { GridToolbar, ToolbarSlot } from './GridToolbar';
 import { LoadAllButton, shapeChips, StatusBar, TableStatusBar, type Shape } from './StatusBar';
 import { WhereBar } from './WhereBar';
+import { databaseOf, schemasAreDatabases } from '@/lib/engines';
 import { cn, explainShortcut, runShortcut } from '@/lib/utils';
 
 // Figures and meta in the tab strip: the running timer and, once done, the result summary in its place
@@ -98,7 +101,7 @@ function Empty({ text, keys, does }: { text: string; keys: string; does: string 
 function Failed({ error, title = 'Query failed' }: { error: string; title?: string }) {
     return (
         <div role="alert" className="flex gap-3 overflow-auto px-5 py-4.5">
-            <CircleAlert className="mt-px size-4 flex-none text-danger" aria-hidden />
+            <ProblemIcon className="mt-px size-4 flex-none text-danger" aria-hidden />
             <div className="flex min-w-0 flex-col gap-1.5">
                 <span className="font-medium">{title}</span>
                 <span className="font-mono text-xs wrap-anywhere whitespace-pre-wrap text-fg2">{error}</span>
@@ -212,11 +215,7 @@ function ResultsView({ at: picked, setAt, shape, setShape }: ResultSetProps) {
         // The dim waits 300 ms so a quick re-run swaps the result without the grid flashing, and lifts at once
         <div className={cn('flex h-full flex-col transition-opacity duration-200', runningSince !== null && 'opacity-50 delay-300')}>
             {sets.length > 1 && (
-                <div
-                    role="tablist"
-                    aria-label="Result sets"
-                    className="flex h-8 flex-none items-center gap-1 overflow-x-auto border-b border-border-soft px-2"
-                >
+                <div role="tablist" aria-label="Result sets" className="flex h-9 flex-none items-center gap-1 overflow-x-auto px-2">
                     {sets.map((set, i) => (
                         <button
                             key={i}
@@ -225,8 +224,8 @@ function ResultsView({ at: picked, setAt, shape, setShape }: ResultSetProps) {
                             aria-selected={i === at}
                             onClick={() => setAt(i)}
                             className={cn(
-                                'flex h-6 flex-none items-center gap-1.5 rounded-[5px] px-2 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/70',
-                                i === at ? 'bg-primary-soft text-foreground' : 'text-fg3 hover:bg-hover hover:text-fg2',
+                                'flex h-(--control) flex-none items-center gap-1.5 rounded-sm px-2 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/70',
+                                i === at ? 'bg-fill font-semibold text-foreground' : 'text-fg3 hover:bg-hover hover:text-foreground',
                             )}
                         >
                             Result {i + 1}
@@ -259,7 +258,7 @@ function TableQueryOutcome({ from, ...view }: { from: Inspected } & ComponentPro
         <div className="flex h-full flex-col">
             {/* Like a table tab's footer: why these rows can't be edited (a view, no primary key, the key not selected) */}
             {readOnly && (
-                <p role="status" className="flex-none truncate border-b border-border-soft px-3 py-1 text-xs text-fg3" title={readOnly}>
+                <p role="status" className="flex-none truncate px-3 py-1 text-xs text-fg3" title={readOnly}>
                     {readOnly} · {from.schema}.{from.table}
                 </p>
             )}
@@ -335,7 +334,7 @@ function ownShares(nodes: PlanNode[], value: (n: PlanNode) => number | null | un
 
 /** The table a plan step reads, if the connection's explorer knows one by that name; MySQL's schemas are its databases */
 function tableNamed(c: Connection, database: string, name: string): Inspected | undefined {
-    const mysql = c.kind === 'mysql';
+    const mysql = schemasAreDatabases(c.kind);
     const schemas = mysql ? c.schemas : schemasOf(c, database);
     // The tab's own database first, where MySQL resolves an unqualified name
     const schema = [...schemas.filter((s) => s.name === database), ...schemas].find((s) => s.tables.some((t) => t.name === name));
@@ -434,7 +433,7 @@ function PlanSteps({ plan }: { plan: QueryPlan }) {
                                     className="col-span-full flex items-center gap-1.5 text-xs text-info"
                                     style={indent(n.depth + (n.depth > 0 ? 1 : 0))}
                                 >
-                                    <TriangleAlert className="size-3 flex-none" aria-hidden />
+                                    <WarningIcon className="size-3.5 flex-none" aria-hidden />
                                     {w}
                                 </span>
                             ))}
@@ -457,10 +456,10 @@ function PlanResult({ plan }: { plan: QueryPlan }) {
                     {plan.analyzed ? 'Analyzed — the query ran' : 'Estimated plan — the query wasn’t run'}
                     {plan.engineText && <span className="text-fg4"> · read from the database’s text output, Raw has all of it</span>}
                 </span>
-                <Button variant="ghost" size="xs" className="ml-auto" aria-pressed={raw} onClick={() => setRaw(!raw)}>
+                <Button variant="ghost" className="ml-auto" aria-pressed={raw} onClick={() => setRaw(!raw)}>
                     Raw
                 </Button>
-                <Button variant="ghost" size="xs" onClick={() => copy(text)} aria-live="polite">
+                <Button variant="ghost" onClick={() => copy(text)} aria-live="polite">
                     {copied ? 'Copied' : 'Copy'}
                 </Button>
             </div>
@@ -493,26 +492,20 @@ function QueryPlanView() {
     return <PlanView plan={plan} empty={<Empty text="Explain a query to see how the database runs it" keys={explainShortcut} does="explains" />} />;
 }
 
-const tab = 'flex-none px-0.5 text-[14px]';
+const tab = 'flex-none text-[14px]';
 
-/** The Results / Messages / Plan switcher of a query or table tab; `children` fill the rest of the row */
-function PanelHeader({ children }: { children: ReactNode }) {
-    return (
-        <div className="relative flex h-10 flex-none items-center gap-4 border-b border-border-soft pr-4 text-xs text-fg3">
-            <TabsList variant="line" className="h-full flex-none justify-start gap-4 rounded-none px-4 py-0">
-                <TabsTrigger value="results" className={tab}>
-                    Results
-                </TabsTrigger>
-                <TabsTrigger value="messages" className={tab}>
-                    Messages
-                </TabsTrigger>
-                <TabsTrigger value="plan" className={tab}>
-                    Plan
-                </TabsTrigger>
-            </TabsList>
-            {children}
-        </div>
-    );
+/** A header row's width, and the place in it where the grid below draws its toolbar */
+function useHeaderRow() {
+    const [row, setRow] = useState<HTMLDivElement | null>(null);
+    const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+    const [width, setWidth] = useState(0);
+    useLayoutEffect(() => {
+        if (!row) return;
+        const resized = new ResizeObserver(() => setWidth(row.clientWidth));
+        resized.observe(row);
+        return () => resized.disconnect();
+    }, [row]);
+    return { row, setRow, slot, setSlot, width };
 }
 
 /**
@@ -620,7 +613,7 @@ function TableSkeleton({ name }: { name: string }) {
     const widths = ['w-10', 'w-24', 'w-16', 'w-28', 'w-14'];
     return (
         <div role="status" aria-label={`Loading ${name}…`} className="h-full overflow-hidden">
-            <div className="flex h-8 items-center gap-8 border-b border-border-soft px-4">
+            <div className="flex h-7.5 items-center gap-8 border-b border-border-soft px-4">
                 {widths.map((w) => (
                     <Skeleton key={w} className={cn(w, 'bg-fg4/25')} />
                 ))}
@@ -665,87 +658,120 @@ export function TableResults({ tab: t }: { tab: TableTab }) {
     const { engine, details: known, editor, readOnly } = useTableEditing(t);
     // MySQL's schemas are its databases, as in the explorer
     const openRelated = (r: Related, filter: ColumnFilter) =>
-        void openTable(t.connectionId, engine === 'mysql' ? r.schema : t.database, r.schema, r.table, [filter]);
+        void openTable(t.connectionId, databaseOf(engine, t.database, r.schema), r.schema, r.table, [filter]);
+
+    const header = useHeaderRow();
+    const changesOpen = useUi((s) => s.changesOpen);
+    const hasRows = !!t.outcome?.ok && t.outcome.output.columns.length > 0;
+    const explaining = t.plan?.runningSince != null;
+    /** Back from Messages or Plan, with focus on More, which led there */
+    const back = () => {
+        setPanel('results');
+        requestAnimationFrame(() => header.row?.querySelector<HTMLElement>('[data-more]')?.focus());
+    };
+    // The filter keeps 200px; the toolbar has what's left of the row
+    const slot = {
+        el: header.slot,
+        room: header.width - 220,
+        views: (
+            <>
+                <MenubarItem onSelect={() => setPanel('messages')}>Messages</MenubarItem>
+                <MenubarItem onSelect={() => setPanel('plan')}>Query plan</MenubarItem>
+            </>
+        ),
+    };
 
     return (
-        <Tabs
-            value={panel}
-            onValueChange={(v) => setPanel(v as ResultsTab)}
-            aria-label={name}
-            className="flex min-h-0 flex-1 flex-col gap-0 bg-surface"
-            data-busy={t.runningSince !== null || t.plan?.runningSince != null || t.saving || undefined}
-        >
-            <PanelHeader>
-                <span className="h-4 w-px flex-none bg-border-soft" aria-hidden />
-                {panel === 'plan' ? (
-                    <span className="ml-auto flex flex-none items-center gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => explain(false)} disabled={t.plan?.runningSince != null}>
-                            Explain
-                        </Button>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => explain(true)}
-                            disabled={t.plan?.runningSince != null}
-                            title="Runs the SELECT to measure it"
-                        >
-                            Explain analyze
-                        </Button>
-                    </span>
-                ) : (
-                    <>
-                        <WhereBar tab={t} />
-                    </>
-                )}
-                {t.runningSince !== null && (
-                    <span role="status" className="flex flex-none items-baseline gap-2">
-                        Loading…
-                        <Elapsed since={t.runningSince} />
-                    </span>
-                )}
-                {(t.runningSince !== null || t.plan?.runningSince != null) && <RunningBar />}
-            </PanelHeader>
-            <TabsContent value="messages" className="min-h-0">
-                <MessagesView />
-            </TabsContent>
-            <TabsContent value="plan" className="min-h-0">
-                <PlanView
-                    plan={t.plan}
-                    empty={
-                        <div className="grid h-full place-content-center justify-items-center gap-3 text-fg3">
-                            How the database reads this table, with its filter and order
-                            <Button variant="outline" size="sm" onClick={() => explain(false)}>
-                                Explain
+        <ToolbarSlot.Provider value={slot}>
+            <section
+                aria-label={name}
+                className="flex min-h-0 flex-1 flex-col bg-surface"
+                data-busy={t.runningSince !== null || explaining || t.saving || undefined}
+            >
+                <div ref={header.setRow} className="relative flex h-10 flex-none items-center gap-1 px-2">
+                    {panel === 'results' ? (
+                        <>
+                            <WhereBar tab={t} />
+                            <div ref={header.setSlot} className="flex-none" />
+                            {/* No rows to draw it: reload and More stay at hand */}
+                            {!hasRows && <GridToolbar {...toolbar} formats={[]} scope="" onError={() => {}} />}
+                        </>
+                    ) : (
+                        <>
+                            {/* Focus lands here: the menu that opened the view is gone */}
+                            <Button variant="ghost" autoFocus onClick={back}>
+                                Back to rows
                             </Button>
-                        </div>
-                    }
-                />
-            </TabsContent>
-            <TabsContent value="results" className="min-h-0 flex-1">
-                {t.outcome ? (
-                    <div className={cn('h-full transition-opacity duration-200', t.runningSince !== null && 'opacity-50 delay-300')}>
-                        <OutcomeView
-                            outcome={t.outcome}
-                            engine={engine}
-                            // The database sorts and filters the whole table
-                            table={{ schema: t.schema, name: t.table }}
-                            schemaTarget={known && !known.view ? { connectionId: t.connectionId, database: t.database, schema: t.schema } : undefined}
-                            sort={t.sort}
-                            onSort={(sort) => change({ sort })}
-                            filters={t.filters}
-                            onFiltersChange={(filters) => change({ filters })}
-                            details={known}
-                            onOpenRelated={openRelated}
-                            editor={editor}
-                            toolbar={toolbar}
-                        />
+                            <h2 className="px-2 font-semibold">{panel === 'plan' ? 'Query plan' : 'Messages'}</h2>
+                            {panel === 'plan' && (
+                                <span className="ml-auto flex flex-none items-center gap-1">
+                                    <Button variant="ghost" onClick={() => explain(false)} disabled={explaining}>
+                                        Explain
+                                    </Button>
+                                    <Button variant="ghost" onClick={() => explain(true)} disabled={explaining} title="Runs the SELECT to measure it">
+                                        Explain analyze
+                                    </Button>
+                                </span>
+                            )}
+                        </>
+                    )}
+                    {(t.runningSince !== null || explaining) && <RunningBar />}
+                </div>
+                {t.editsError && !changesOpen && (
+                    <div
+                        role="alert"
+                        className="mx-2 mb-1 flex flex-none items-center gap-2 rounded-md bg-danger-soft py-0.5 pr-0.5 pl-3 text-xs text-danger"
+                    >
+                        <span className="min-w-0 flex-1 truncate" title={t.editsError}>
+                            {t.editsError}
+                        </span>
+                        <Button variant="ghost" onClick={() => useUi.getState().setChangesOpen(true)}>
+                            Review changes
+                        </Button>
                     </div>
-                ) : (
-                    <TableSkeleton name={name} />
                 )}
-            </TabsContent>
-            <TableStatusBar tab={t} onChange={change} readOnly={readOnly} />
-        </Tabs>
+                <div data-busy-area className="min-h-0 flex-1">
+                    {panel === 'messages' ? (
+                        <MessagesView />
+                    ) : panel === 'plan' ? (
+                        <PlanView
+                            plan={t.plan}
+                            empty={
+                                <div className="grid h-full place-content-center justify-items-center gap-3 text-fg3">
+                                    How the database reads this table, with its filter and order
+                                    <Button variant="ghost" onClick={() => explain(false)}>
+                                        Explain
+                                    </Button>
+                                </div>
+                            }
+                        />
+                    ) : t.outcome ? (
+                        <div className={cn('h-full transition-opacity duration-200', t.runningSince !== null && 'opacity-50 delay-300')}>
+                            <OutcomeView
+                                outcome={t.outcome}
+                                engine={engine}
+                                // The database sorts and filters the whole table
+                                table={{ schema: t.schema, name: t.table }}
+                                schemaTarget={
+                                    known && !known.view ? { connectionId: t.connectionId, database: t.database, schema: t.schema } : undefined
+                                }
+                                sort={t.sort}
+                                onSort={(sort) => change({ sort })}
+                                filters={t.filters}
+                                onFiltersChange={(filters) => change({ filters })}
+                                details={known}
+                                onOpenRelated={openRelated}
+                                editor={editor}
+                                toolbar={toolbar}
+                            />
+                        </div>
+                    ) : (
+                        <TableSkeleton name={name} />
+                    )}
+                </div>
+                <TableStatusBar tab={t} onChange={change} readOnly={readOnly} />
+            </section>
+        </ToolbarSlot.Provider>
     );
 }
 
@@ -807,29 +833,47 @@ export function ResultsPanel() {
     const setResultsTab = useUi((s) => s.setResultsTab);
     const [at, setAt] = useResultSet(lastRun);
     const [shape, setShape] = useShape(lastRun, at);
+    const header = useHeaderRow();
+    // Beside the three tabs when its least (a button, reload and More) fits there, else on a row of its own
+    const beside = header.width - 240;
+    const slot = { el: header.slot, room: beside >= 130 ? beside : header.width - 16 };
     return (
-        <Tabs
-            value={resultsTab}
-            onValueChange={(v) => setResultsTab(v as ResultsTab)}
-            className="h-full gap-0 bg-surface"
-            data-busy={running || undefined}
-        >
-            <PanelHeader>
-                <div className="ml-auto min-w-0 truncate">
-                    <Status />
+        <ToolbarSlot.Provider value={slot}>
+            <Tabs
+                value={resultsTab}
+                onValueChange={(v) => setResultsTab(v as ResultsTab)}
+                className="h-full gap-0 bg-surface"
+                data-busy={running || undefined}
+            >
+                <div ref={header.setRow} className="relative flex min-h-10 flex-none flex-wrap items-center gap-x-2 px-2 text-xs text-fg3">
+                    <TabsList className="h-10 flex-none justify-start">
+                        <TabsTrigger value="results" className={tab}>
+                            Results
+                        </TabsTrigger>
+                        <TabsTrigger value="messages" className={tab}>
+                            Messages
+                        </TabsTrigger>
+                        <TabsTrigger value="plan" className={tab}>
+                            Plan
+                        </TabsTrigger>
+                    </TabsList>
+                    <div className="ml-auto min-w-0 truncate">
+                        <Status />
+                    </div>
+                    <div ref={header.setSlot} className={cn('flex-none empty:hidden', resultsTab !== 'results' && 'hidden')} />
+                    {running && <RunningBar />}
                 </div>
-                {running && <RunningBar />}
-            </PanelHeader>
-            <TabsContent value="results" className="min-h-0">
-                <ResultsView at={at} setAt={setAt} shape={shape} setShape={setShape} />
-            </TabsContent>
-            <TabsContent value="messages" className="min-h-0">
-                <MessagesView />
-            </TabsContent>
-            <TabsContent value="plan" className="min-h-0">
-                <QueryPlanView />
-            </TabsContent>
-            <QueryStatusBar at={at} shape={shape} setShape={setShape} />
-        </Tabs>
+                <TabsContent value="results" className="min-h-0">
+                    <ResultsView at={at} setAt={setAt} shape={shape} setShape={setShape} />
+                </TabsContent>
+                <TabsContent value="messages" className="min-h-0">
+                    <MessagesView />
+                </TabsContent>
+                <TabsContent value="plan" className="min-h-0">
+                    <QueryPlanView />
+                </TabsContent>
+                <QueryStatusBar at={at} shape={shape} setShape={setShape} />
+            </Tabs>
+        </ToolbarSlot.Provider>
     );
 }

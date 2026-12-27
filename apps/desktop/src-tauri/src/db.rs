@@ -591,6 +591,22 @@ impl CommandError {
     }
 }
 
+/// What the server said, with Postgres' detail and hint. sqlx's own text for a Postgres error ends
+/// in "at line N", a line of the server's C source that reads like a line of the query.
+fn describe(e: &sqlx::Error) -> String {
+    let sqlx::Error::Database(db) = e else {
+        return e.to_string();
+    };
+    let mut text = db.message().to_owned();
+    if let Some(pg) = db.try_downcast_ref::<sqlx::postgres::PgDatabaseError>() {
+        for more in [pg.detail(), pg.hint()].into_iter().flatten() {
+            text.push('\n');
+            text.push_str(more);
+        }
+    }
+    text
+}
+
 pub(crate) fn connect_failed(e: sqlx::Error) -> CommandError {
     // 28P01/28000: Postgres authentication failed; 1045/1698: MySQL access denied
     if let sqlx::Error::Database(db) = &e
@@ -601,14 +617,14 @@ pub(crate) fn connect_failed(e: sqlx::Error) -> CommandError {
     {
         return CommandError::new(
             ErrorCode::InvalidCredentials,
-            format!("{e}. Check the user and password."),
+            format!("{}. Check the user and password.", describe(&e)),
         );
     }
-    CommandError::new(ErrorCode::ConnectFailed, e.to_string())
+    CommandError::new(ErrorCode::ConnectFailed, describe(&e))
 }
 
 pub(crate) fn query_failed(e: sqlx::Error) -> CommandError {
-    CommandError::new(ErrorCode::QueryFailed, e.to_string())
+    CommandError::new(ErrorCode::QueryFailed, describe(&e))
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> CommandError {

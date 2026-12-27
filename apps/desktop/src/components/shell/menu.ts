@@ -3,10 +3,9 @@ import { formatEditor } from '@/lib/format-editor';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useQuery } from '@/stores/query';
-import { useUi, type Theme } from '@/stores/ui';
+import { useUi, type Theme, type View } from '@/stores/ui';
 import type { Motion } from '@/lib/spring';
 import { isMac, isTauri } from '@/lib/utils';
-import { views } from './Rail';
 import { checkForUpdates } from '@/stores/updates';
 import { openSqlFile, saveSqlFile } from '@/stores/sql-files';
 
@@ -33,6 +32,15 @@ export type MenuState = Pick<ReturnType<typeof useUi.getState>, 'sidebarOpen' | 
 
 /** Item id → what it does. Items with no action are features that aren't built yet. */
 export type Actions = Partial<Record<string, () => void>>;
+
+/** The sidebar's views and their names */
+export const views: { value: View; label: string }[] = [
+    { value: 'workspace', label: 'Workspace' },
+    { value: 'history', label: 'History' },
+    { value: 'servers', label: 'Local servers' },
+    { value: 'audit', label: 'Audit log' },
+    { value: 'settings', label: 'Settings' },
+];
 
 export const themes: { value: Theme; label: string }[] = [
     { value: 'light', label: 'Light' },

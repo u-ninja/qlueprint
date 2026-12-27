@@ -1,5 +1,5 @@
 import { useMemo, useRef, type PointerEvent } from 'react';
-import { AlignLeft, Gauge, ListTree, PanelRight, Play, Square } from 'lucide-react';
+import { InspectorIcon, RunIcon } from '@/lib/icons';
 import { formatEditor, formatShortcut } from '@/lib/format-editor';
 import { Button } from '@/components/ui/button';
 import { SearchSelect } from '@/components/ui/search-select';
@@ -9,28 +9,39 @@ import { useConnections } from '@/stores/connections';
 import { activeConnection, activeDatabase, currentQuery, rerunnable, useQuery } from '@/stores/query';
 import { useInWorkspace, useUi } from '@/stores/ui';
 import { engineName, hasDatabases } from '@/lib/engines';
-import { cn, explainAnalyzeShortcut, explainShortcut, runShortcut } from '@/lib/utils';
+import { explainAnalyzeShortcut, explainShortcut, runShortcut } from '@/lib/utils';
 import { motion, useSpring2 } from '@/lib/spring';
+
+/** Whether the tab's own connection is open: without it there is nothing to run on, and no other
+ * connection stands in */
+function useCanRun() {
+    const connectionId = useQuery((s) => currentQuery(s).connectionId);
+    return useConnections((s) => !!activeConnection(s.connections, connectionId));
+}
 
 function ConnectionPicker() {
     const inWorkspace = useInWorkspace();
-    const connections = useConnections((s) => s.connections).filter((c) => inWorkspace(c.savedId));
+    const connections = useConnections((s) => s.connections);
     const connectionId = useQuery((s) => currentQuery(s).connectionId);
     const setConnectionId = useQuery((s) => s.setConnectionId);
     const active = activeConnection(connections, connectionId);
+    // The tab's connection by name even while it's closed
+    const pinned = useConnections((s) => s.saved.find((c) => c.id === connectionId)?.label);
+    const options = connections.filter((c) => c === active || inWorkspace(c.savedId));
+    const placeholder = pinned ? `${pinned} · not connected` : options.length ? 'Choose connection' : 'No connection';
 
     return (
         <SearchSelect
             value={active?.id ?? ''}
             onValueChange={setConnectionId}
-            disabled={!active}
+            disabled={!options.length}
             aria-label="Connection to run on"
-            title={active?.label}
-            className="w-56 min-w-28"
+            title={active?.label ?? placeholder}
+            className="w-56 min-w-24"
             leading={<StatusDot state={active ? 'open' : 'closed'} />}
-            placeholder="No connection"
+            placeholder={placeholder}
             heading="Run on"
-            options={connections.map((c) => ({ value: c.id, label: c.label, hint: engineName[c.kind] }))}
+            options={options.map((c) => ({ value: c.id, label: c.label, hint: engineName[c.kind] }))}
         />
     );
 }
@@ -63,7 +74,7 @@ function DatabasePicker() {
                       ? 'Turn on “Show all databases” for this connection to switch'
                       : `${engineName[active.kind]} has one database`
             }
-            className="w-40 min-w-24"
+            className="w-40 min-w-20"
             placeholder={switchable ? 'No database' : (database ?? 'Default database')}
             heading="Database"
             options={switchable ? active.databases.map((name) => ({ value: name, label: name })) : []}
@@ -72,12 +83,12 @@ function DatabasePicker() {
 }
 
 /** Explain, and Explain analyze, which runs the query, so only for one read statement. Secondary toolbar
- * actions: icon only when the toolbar is narrow, the label stays as their name */
+ * actions, in words */
 function ExplainActions() {
     const explain = useQuery((s) => s.explain);
     const busy = useQuery((s) => currentQuery(s).plan?.runningSince != null);
     const hasSql = useQuery((s) => /\S/.test(currentQuery(s).sql));
-    const connected = useConnections((s) => s.connections.length > 0);
+    const connected = useCanRun();
     // shortcut: re-checked on edits, not on selection moves, so a stale answer is possible; the backend refuses writes either way
     const sql = useQuery((s) => currentQuery(s).sql);
     const hasSelection = useQuery((s) => s.hasSelection);
@@ -89,19 +100,18 @@ function ExplainActions() {
     return (
         <>
             <Button
-                variant="outline"
-                size="sm"
+                variant="ghost"
                 onClick={(e) => void explain(e.shiftKey && readOnly)}
                 disabled={disabled}
                 aria-label="Explain"
                 title={`Show how the database would run the query, without running it (${explainShortcut})`}
             >
-                <ListTree aria-hidden /> <span className="hidden @3xl:inline">Explain</span>
+                Explain
             </Button>
             {/* Disabled buttons ignore hover, so the reason sits on a wrapper */}
             <span title={analyzeTitle} className="inline-flex">
-                <Button variant="outline" size="sm" onClick={() => void explain(true)} disabled={disabled || !readOnly} aria-label="Explain analyze">
-                    <Gauge aria-hidden /> <span className="hidden @3xl:inline">Analyze</span>
+                <Button variant="ghost" onClick={() => void explain(true)} disabled={disabled || !readOnly} aria-label="Explain analyze">
+                    Analyze
                 </Button>
             </span>
         </>
@@ -116,14 +126,14 @@ function InspectorToggle() {
     return (
         <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             onClick={toggleInspector}
             aria-label={label}
             aria-pressed={inspectorOpen}
             title={label}
-            className={cn('text-fg3', inspectorOpen && 'text-primary-text')}
+            className="text-fg3"
         >
-            <PanelRight className="size-4" aria-hidden />
+            <InspectorIcon className="size-4" aria-hidden />
         </Button>
     );
 }
@@ -157,35 +167,34 @@ export function QueryToolbar() {
     const running = useQuery((s) => currentQuery(s).runningSince !== null);
     const hasSelection = useQuery((s) => s.hasSelection);
     const hasSql = useQuery((s) => /\S/.test(currentQuery(s).sql));
-    const connected = useConnections((s) => s.connections.length > 0);
+    const connected = useCanRun();
     const run = useQuery((s) => s.run);
 
     return (
-        // A container: on a narrow window the secondary actions drop their labels and the pickers
-        // shrink, so the toolbar never pushes the editor wider than its panel
-        <div className="@container flex h-11 flex-none items-center gap-1.5 border-b border-border-soft px-2.5">
+        // On a narrow window the pickers shrink and then wrap, so the toolbar never widens its panel
+        <div className="flex min-h-10 flex-none flex-wrap items-center gap-x-1.5 px-2.5 py-1">
             {/* The padding widens the area that pulls the button, without moving the layout */}
             <div className="-m-1.5 p-1.5" onPointerMove={magnet.pull} onPointerLeave={magnet.release}>
-                <Button ref={magnet.button} size="sm" onClick={() => void run()} disabled={running || !hasSql || !connected} title={runShortcut}>
-                    <Play aria-hidden /> {hasSelection ? 'Run selection' : 'Run'}
+                <Button ref={magnet.button} onClick={() => void run()} disabled={running || !hasSql || !connected} title={runShortcut}>
+                    <RunIcon aria-hidden /> {hasSelection ? 'Run selection' : 'Run'}
                 </Button>
             </div>
             {/* shortcut: Stop isn't built yet; replace with the real action when it lands */}
-            <PendingAction variant="outline" size="sm" aria-label="Stop">
-                <Square aria-hidden /> <span className="hidden @3xl:inline">Stop</span>
+            <PendingAction variant="ghost" aria-label="Stop">
+                Stop
             </PendingAction>
             <ExplainActions />
             <Button
-                variant="outline"
-                size="sm"
+                variant="ghost"
                 onClick={() => void formatEditor()}
                 disabled={!hasSql}
                 aria-label="Format"
                 title={`Format the query, or just the selection (${formatShortcut})`}
             >
-                <AlignLeft aria-hidden /> <span className="hidden @3xl:inline">Format</span>
+                Format
             </Button>
-            <div className="ml-auto flex min-w-0 items-center gap-1.5">
+            {/* The pickers give way before the row wraps */}
+            <div className="ml-auto flex min-w-0 flex-1 basis-52 items-center justify-end gap-1.5">
                 <ConnectionPicker />
                 <DatabasePicker />
                 <InspectorToggle />

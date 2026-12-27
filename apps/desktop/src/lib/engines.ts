@@ -69,5 +69,10 @@ export const connectEngines: ConnectEngine[] = [
 
 export const connectEngine = (id: Engine) => connectEngines.find((e) => e.id === id) ?? connectEngines[0];
 
+/** MySQL and MariaDB: a schema is a database, so a table's database is its schema */
+export const schemasAreDatabases = (kind: ConnectRequest['kind'] | undefined) => kind === 'mysql';
+/** The database a table lives in, given the one its connection is on */
+export const databaseOf = (kind: ConnectRequest['kind'] | undefined, database: string, schema: string) =>
+    schemasAreDatabases(kind) ? schema : database;
 /** Postgres and SQL Server: a database level above the schemas */
 export const hasDatabases = (id: Engine) => connectEngine(id).databases;

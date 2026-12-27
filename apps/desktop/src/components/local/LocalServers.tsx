@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Eraser, Play, Plug, RotateCw, ScrollText, Square, Trash2 } from 'lucide-react';
+import { ConnectIcon, DeleteIcon, EraseIcon, LogsIcon, RestartIcon, RunIcon, StopIcon } from '@/lib/icons';
 import { commands, type LocalInstance } from '@/bindings';
-import { Button } from '@/components/ui/button';
+import { Button, iconButton } from '@/components/ui/button';
+import { Group, GroupRow } from '@/components/ui/group';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import {
@@ -23,12 +24,9 @@ import { cn } from '@/lib/utils';
 
 const LOG_LINES = 300;
 
-const action =
-    'grid size-6 place-items-center rounded text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-40';
-
 function IconButton({ label, onClick, disabled, children }: { label: string; onClick?: () => void; disabled?: boolean; children: ReactNode }) {
     return (
-        <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled} className={action}>
+        <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled} className={iconButton}>
             {children}
         </button>
     );
@@ -44,8 +42,8 @@ function Logs({ instance }: { instance: LocalInstance }) {
     return (
         <Dialog onOpenChange={(open) => open && load()}>
             <DialogTrigger asChild>
-                <button type="button" aria-label={`Logs of ${instance.name}`} title="Logs" className={action}>
-                    <ScrollText className="size-3.5" aria-hidden />
+                <button type="button" aria-label={`Logs of ${instance.name}`} title="Logs" className={iconButton}>
+                    <LogsIcon className="size-4" aria-hidden />
                 </button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-3xl">
@@ -58,11 +56,11 @@ function Logs({ instance }: { instance: LocalInstance }) {
                         {error}
                     </p>
                 ) : (
-                    <pre className="h-96 overflow-auto rounded-md border border-border-soft bg-editor px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap select-text">
+                    <pre className="panel-fill h-[min(24rem,55vh)] overflow-auto px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap select-text">
                         {text ?? 'Loading…'}
                     </pre>
                 )}
-                <Button variant="outline" className="w-fit" onClick={load}>
+                <Button variant="ghost" className="w-fit" onClick={load}>
                     Refresh
                 </Button>
             </DialogContent>
@@ -76,8 +74,8 @@ function RemoveButton({ instance }: { instance: LocalInstance }) {
     return (
         <AlertDialog>
             <AlertDialogTrigger asChild>
-                <button type="button" aria-label={`Remove ${instance.name}`} title="Remove" className={action}>
-                    <Trash2 className="size-3.5" aria-hidden />
+                <button type="button" aria-label={`Remove ${instance.name}`} title="Remove" className={iconButton}>
+                    <DeleteIcon className="size-4" aria-hidden />
                 </button>
             </AlertDialogTrigger>
             <AlertDialogContent>
@@ -93,7 +91,7 @@ function RemoveButton({ instance }: { instance: LocalInstance }) {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction variant="destructive" onClick={() => void remove(instance.id).catch(() => {})}>
+                    <AlertDialogAction variant="destructive-solid" onClick={() => void remove(instance.id).catch(() => {})}>
                         {docker ? 'Remove container' : 'Remove'}
                     </AlertDialogAction>
                 </AlertDialogFooter>
@@ -114,9 +112,9 @@ function DeleteDataButton({ instance }: { instance: LocalInstance }) {
                     type="button"
                     aria-label={`Delete the data of ${instance.name}`}
                     title="Delete data"
-                    className={cn(action, 'hover:text-danger')}
+                    className={cn(iconButton, 'hover:text-danger')}
                 >
-                    <Eraser className="size-3.5" aria-hidden />
+                    <EraseIcon className="size-4" aria-hidden />
                 </button>
             </AlertDialogTrigger>
             <AlertDialogContent>
@@ -128,18 +126,22 @@ function DeleteDataButton({ instance }: { instance: LocalInstance }) {
                         <strong className="font-mono">{instance.database}</strong> to confirm.
                     </AlertDialogDescription>
                 </AlertDialogHeader>
-                <Input
-                    value={typed}
-                    onChange={(e) => setTyped(e.target.value)}
-                    aria-label="Database name to confirm"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono"
-                />
+                <Group>
+                    <GroupRow label="Database name">
+                        <Input
+                            value={typed}
+                            onChange={(e) => setTyped(e.target.value)}
+                            aria-label="Database name to confirm"
+                            autoComplete="off"
+                            spellCheck={false}
+                            className="font-mono"
+                        />
+                    </GroupRow>
+                </Group>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
                     <AlertDialogAction
-                        variant="destructive"
+                        variant="destructive-solid"
                         disabled={typed !== instance.database}
                         onClick={() => void deleteData(instance.id, typed).catch(() => {})}
                     >
@@ -164,7 +166,7 @@ function InstanceRow({ instance }: { instance: LocalInstance }) {
 
     return (
         <li className="group py-1">
-            <div className="flex h-7 items-center gap-1.5 rounded-md px-1 hover:bg-hover">
+            <div className="flex h-(--control) items-center gap-1.5 rounded-md px-1 hover:bg-hover">
                 <span className="grid size-3.5 flex-none place-items-center" title={statusLabel[instance.status]}>
                     <StatusDot state={statusDot[instance.status]} />
                 </span>
@@ -183,16 +185,16 @@ function InstanceRow({ instance }: { instance: LocalInstance }) {
                             !removed &&
                             (running ? (
                                 <IconButton label={`Stop ${instance.name}`} onClick={() => act('stop')}>
-                                    <Square className="size-3.5" aria-hidden />
+                                    <StopIcon className="size-4" aria-hidden />
                                 </IconButton>
                             ) : (
                                 <IconButton label={`Start ${instance.name}`} onClick={() => act('start')}>
-                                    <Play className="size-3.5" aria-hidden />
+                                    <RunIcon className="size-4" aria-hidden />
                                 </IconButton>
                             ))}
                         {server && !removed && (
                             <IconButton label={`Restart ${instance.name}`} onClick={() => act('restart')} disabled={!running}>
-                                <RotateCw className="size-3.5" aria-hidden />
+                                <RestartIcon className="size-4" aria-hidden />
                             </IconButton>
                         )}
                         {instance.provider === 'docker' && !removed && <Logs instance={instance} />}
@@ -201,7 +203,7 @@ function InstanceRow({ instance }: { instance: LocalInstance }) {
                             disabled={!instance.savedConnectionId || removed}
                             onClick={() => void openInstance(instance).catch((e) => setOpenError(errorMessage(e)))}
                         >
-                            <Plug className="size-3.5" aria-hidden />
+                            <ConnectIcon className="size-4" aria-hidden />
                         </IconButton>
                         {!removed && <RemoveButton instance={instance} />}
                         {instance.provider !== 'native' && <DeleteDataButton instance={instance} />}
@@ -234,7 +236,7 @@ export function LocalServers() {
                     ))}
                 </ul>
             )}
-            <div className={cn('flex flex-col items-start gap-2 px-3.5 py-3', instances.length > 0 && 'mt-2 border-t border-border-soft')}>
+            <div className={cn('flex flex-col items-start gap-2 px-3.5 py-3', instances.length > 0 && 'mt-1')}>
                 {instances.length === 0 && !loading && (
                     <p className="text-fg3">
                         Databases you create on this machine (Docker, native or SQLite) show up here with start, stop and logs.
@@ -246,10 +248,10 @@ export function LocalServers() {
                     </p>
                 )}
                 <div className="flex gap-1.5">
-                    <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+                    <Button variant="ghost" onClick={() => setCreateOpen(true)}>
                         Create local database
                     </Button>
-                    <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>
+                    <Button variant="ghost" onClick={() => void load()} disabled={loading}>
                         {loading ? 'Refreshing…' : 'Refresh'}
                     </Button>
                 </div>

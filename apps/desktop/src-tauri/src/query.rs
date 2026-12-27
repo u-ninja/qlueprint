@@ -669,9 +669,14 @@ pub(crate) fn sqlite_type(row: &SqliteRow, i: usize) -> String {
 }
 
 /// The simple query protocol returns text, so read it as-is instead of decoding per type.
-/// This handles every Postgres type, including ones sqlx has no Rust type for.
+/// This handles every Postgres type, including ones sqlx has no Rust type for. A boolean is
+/// spelled out: Postgres sends t and f, but writes and explains it as true and false.
 fn pg_cell(row: &PgRow, i: usize) -> Result<Option<String>, sqlx::Error> {
-    row.try_get_unchecked(i)
+    let text: Option<String> = row.try_get_unchecked(i)?;
+    if row.column(i).type_info().name() != "BOOL" {
+        return Ok(text);
+    }
+    Ok(text.map(|t| if t == "t" { "true" } else { "false" }.to_owned()))
 }
 
 /// The text protocol returns every value as text, except binary columns, which come back as

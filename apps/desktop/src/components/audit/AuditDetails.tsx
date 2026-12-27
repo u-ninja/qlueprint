@@ -24,19 +24,17 @@ export function AuditDetails() {
 
     return (
         <section aria-label="Entry details" className="flex h-full flex-col">
-            <header className="flex h-10 flex-none items-center gap-2 border-b border-border-soft px-4">
+            <header className="flex h-10 flex-none items-center gap-2 px-4">
                 <StatusDot state={failed(event) ? 'failed' : 'open'} />
                 <h2 className="font-medium">{eventLabel[event.event]}</h2>
                 <span className={`${mono} text-fg4`}>#{event.id}</span>
-                <time dateTime={new Date(event.at).toISOString()} className={`${mono} ml-auto text-fg3`}>
+                <time dateTime={new Date(event.at).toISOString()} title={new Date(event.at).toISOString()} className={`${mono} ml-auto text-fg3`}>
                     {localTime(event.at)}
                 </time>
             </header>
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-4 py-3 select-text">
                 {details.sql !== undefined && (
-                    <pre className="rounded-md border border-border-soft bg-editor px-3 py-2.5 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap">
-                        {details.sql}
-                    </pre>
+                    <pre className="panel-fill px-3 py-2.5 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap">{details.sql}</pre>
                 )}
                 <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-1.5">
                     {details.label !== undefined && <Field label="Connection">{details.label}</Field>}

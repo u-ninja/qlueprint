@@ -56,12 +56,12 @@ function applyTheme() {
             'editorLineNumber.activeForeground': tokenHex('--fg2'),
             'editorIndentGuide.background1': tokenHex('--border-soft'),
             'editorWidget.background': tokenHex('--elev'),
-            'editorWidget.border': tokenHex('--border'),
+            'editorWidget.border': tokenHex('--fill-strong'),
             // Every suggest-list color from the tokens: the light base theme's white selected text vanishes on --primary-soft
             'editorSuggestWidget.background': tokenHex('--elev'),
-            'editorSuggestWidget.border': tokenHex('--border'),
+            'editorSuggestWidget.border': tokenHex('--fill-strong'),
             'editorSuggestWidget.foreground': tokenHex('--fg'),
-            'editorSuggestWidget.selectedBackground': tokenHex('--primary-soft'),
+            'editorSuggestWidget.selectedBackground': tokenHex('--fill-strong'),
             'editorSuggestWidget.selectedForeground': tokenHex('--fg'),
             'editorSuggestWidget.selectedIconForeground': tokenHex('--fg2'),
             'editorSuggestWidget.highlightForeground': tokenHex('--primary-text'),
@@ -74,7 +74,9 @@ function applyTheme() {
             'editorError.foreground': tokenHex('--danger'),
             'editorWarning.foreground': tokenHex('--info'),
             focusBorder: tokenHex('--focus'),
-            'scrollbarSlider.background': tokenHex('--hover'),
+            'scrollbarSlider.background': tokenHex('--fill-strong'),
+            'scrollbarSlider.hoverBackground': tokenHex('--fg3'),
+            'scrollbarSlider.activeBackground': tokenHex('--fg3'),
         },
     });
     monaco.editor.setTheme(THEME);

@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { commands, type InstanceStatus, type LocalInstance, type SavedConnection } from '@/bindings';
 import { errorMessage, useConnections, type ConnectionState } from './connections';
-import { useQuery } from './query';
+import { currentQuery, useQuery } from './query';
+import { showConnection } from './shown';
 import { useUi } from './ui';
 
 export type LifecycleAction = 'start' | 'stop' | 'restart';
@@ -117,12 +118,15 @@ export const useLocal = create<LocalState>()((set, get) => {
     };
 });
 
-/** Shows a newly saved connection, picks it in the toolbar and switches to the workspace */
+/** Shows a newly saved connection and switches to the workspace. An empty query tab takes it; one with
+ * a statement keeps its own */
 export async function openConnection(saved: SavedConnection) {
     const { saved: list, add, open } = useConnections.getState();
     if (list.some((s) => s.id === saved.id)) await open(saved.id);
     else await add(saved);
-    useQuery.getState().setConnectionId(saved.id);
+    const query = useQuery.getState();
+    if (currentQuery(query).sql.trim() === '') query.setConnectionId(saved.id);
+    showConnection(saved.id);
     useUi.getState().setView('workspace');
 }
 

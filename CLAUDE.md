@@ -2,7 +2,8 @@
 
 ## UI and UX work
 
-The design source of truth is `docs/design/blueprint/` (“Solid and dashed”) and
+The design source of truth is `docs/design/quiet/` (look, controls and forms),
+`docs/design/blueprint/` (“Solid and dashed”, the idea; Quiet wins on look) and
 product-spec §4; `docs/design-system.md` describes what has shipped so far;
 skills guide execution, they don't override it. For any change in
 `apps/desktop/src`:

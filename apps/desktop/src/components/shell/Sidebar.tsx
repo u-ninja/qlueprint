@@ -1,80 +1,90 @@
-import { Plus, Server } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { useConnections } from '@/stores/connections';
-import { useInWorkspace, useUi, type View } from '@/stores/ui';
-import { ConnectDialog } from './ConnectDialog';
-import { Explorer } from './Explorer';
-import { views } from './Rail';
+import { HistoryIcon, AuditIcon, ServersIcon, SettingsIcon, type Icon as Glyph } from '@/lib/icons';
+import { useUi, type View } from '@/stores/ui';
 import { LocalServers } from '@/components/local/LocalServers';
-import { HistorySidebar } from '@/components/shell/HistorySidebar';
-import { useLocal } from '@/stores/local';
-import { cn } from '@/lib/utils';
 import { settingsSections } from '@/components/settings/SettingsPage';
+import { cn } from '@/lib/utils';
+import { Explorer } from './Explorer';
+import { HistorySidebar } from './HistorySidebar';
+import { views } from './menu';
+import { chosen } from './tree';
 
-const emptyText: Partial<Record<View, string>> = {
-    workspace: 'No connections yet. Connect to a database or create a local one to see it here.',
-    connections: 'No saved connections.',
-    servers: '',
-    queries: 'No saved queries.',
-    settings: '',
-    audit: 'Every connection and query, recorded on this machine. Passwords and result rows are never written to it, and each entry is chained by hash, so an edited log fails the integrity check.',
-};
+/** Where the sidebar can go besides the tables: words at its foot, in this order */
+const places: [View, Glyph][] = [
+    ['history', HistoryIcon],
+    ['servers', ServersIcon],
+    ['audit', AuditIcon],
+    ['settings', SettingsIcon],
+];
+const label = (view: View) => views.find((v) => v.value === view)!.label;
+
+const linkClass =
+    'flex h-(--control) items-center rounded-md px-1.5 text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
 
 export function Sidebar() {
     const view = useUi((s) => s.view);
     const workspaceId = useUi((s) => s.workspace);
-    const title = views.find((v) => v.value === view)?.label;
-    const inWorkspace = useInWorkspace();
-    const savedCount = useConnections((s) => s.saved.filter((c) => inWorkspace(c.id)).length);
-    const setCreateOpen = useLocal((s) => s.setCreateOpen);
-    // Both views list the saved connections; the others have nothing to list yet
-    const listsConnections = view === 'workspace' || view === 'connections';
-    const showExplorer = listsConnections && savedCount > 0;
+    const setView = useUi((s) => s.setView);
+    const tables = view === 'workspace';
 
     return (
-        <aside aria-label={title} className="flex h-full flex-col bg-panel">
-            <h2 className="flex h-10 flex-none items-center gap-2 px-3.5 font-medium">
-                {title}
-                {showExplorer && <span className="text-xs font-normal text-fg4">{savedCount}</span>}
-            </h2>
-            {showExplorer && <Explorer />}
-            {view === 'servers' && <LocalServers />}
-            {view === 'history' && <HistorySidebar key={workspaceId} />}
-            {view === 'settings' && (
-                <nav aria-label="Settings sections" className="flex flex-col gap-0.5 px-2">
-                    {settingsSections.map((s) => (
-                        <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => useUi.getState().showSettings(s.id)}
-                            className="flex h-8 items-center rounded-md px-2 text-left text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
-                        >
-                            {s.title}
-                        </button>
-                    ))}
-                </nav>
+        <aside aria-label={tables ? 'Tables' : label(view)} className="flex h-full min-h-0 flex-col">
+            {!tables && (
+                <div className="flex h-10 flex-none items-center gap-1 px-2">
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            // This button goes with the view: focus moves to the foot entry it came from
+                            const entry = e.currentTarget.closest('aside')?.querySelector<HTMLElement>('[aria-current=page]');
+                            entry?.focus();
+                            setView('workspace');
+                        }}
+                        className={linkClass}
+                    >
+                        Tables
+                    </button>
+                    <h2 className="min-w-0 truncate px-1 font-medium">{label(view)}</h2>
+                </div>
             )}
-            <div
-                className={cn(
-                    'flex flex-col gap-3 px-3.5 py-3',
-                    showExplorer && 'mt-2 border-t border-border-soft',
-                    (view === 'servers' || view === 'settings' || view === 'history') && 'hidden',
+            <div data-scroll className="flex min-h-0 flex-1 flex-col overflow-auto">
+                {tables && <Explorer />}
+                {view === 'servers' && <LocalServers />}
+                {view === 'history' && <HistorySidebar key={workspaceId} />}
+                {view === 'settings' && (
+                    <nav aria-label="Settings sections" className="flex flex-col gap-0.5 px-2">
+                        {settingsSections.map((s) => (
+                            <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => useUi.getState().showSettings(s.id)}
+                                className={cn(linkClass, 'flex-none text-left')}
+                            >
+                                {s.title}
+                            </button>
+                        ))}
+                    </nav>
                 )}
-            >
-                {!showExplorer && emptyText[view] && <p className="text-fg3">{emptyText[view]}</p>}
-                {listsConnections && (
-                    <div className="flex flex-col items-start gap-1.5">
-                        <ConnectDialog>
-                            <Button variant="outline" size="sm">
-                                <Plus aria-hidden /> New connection
-                            </Button>
-                        </ConnectDialog>
-                        <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
-                            <Server aria-hidden /> Create local database
-                        </Button>
-                    </div>
+                {view === 'audit' && (
+                    <p className="px-3.5 py-3 text-fg3">
+                        Every connection and query, recorded on this machine. Passwords and result rows are never written to it, and each entry is
+                        chained by hash, so an edited log fails the integrity check.
+                    </p>
                 )}
             </div>
+            <nav aria-label="More" className="flex flex-none flex-col px-1.5 py-1.5">
+                {places.map(([place, Icon]) => (
+                    <button
+                        key={place}
+                        type="button"
+                        aria-current={view === place ? 'page' : undefined}
+                        // Choosing the one on show goes back to the tables
+                        onClick={() => setView(view === place ? 'workspace' : place)}
+                        className={cn(linkClass, 'gap-2', view === place && chosen)}
+                    >
+                        <Icon className="size-4 flex-none text-fg3" aria-hidden />
+                        {label(place)}
+                    </button>
+                ))}
+            </nav>
         </aside>
     );
 }

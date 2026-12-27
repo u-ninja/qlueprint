@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
     useDefaultLayout,
     type GroupImperativeHandle,
@@ -9,21 +9,18 @@ import {
 import { TableInspector } from '@/components/inspector/TableInspector';
 import { ChangesPanel } from '@/components/workspace/ChangesPanel';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
-import { Rail } from '@/components/shell/Rail';
 import { Sidebar } from '@/components/shell/Sidebar';
 import { TopBar } from '@/components/shell/TopBar';
 import { Workspace } from '@/components/shell/Workspace';
 import { AuditLog } from '@/components/audit/AuditLog';
 import { SettingsPage } from '@/components/settings/SettingsPage';
-import { StatusDot } from '@/components/shell/StatusDot';
 import { CreateLocalDialog } from '@/components/local/CreateLocalDialog';
 import { SchemaEditDialog } from '@/components/diagram/SchemaEditDialog';
 import { DatabaseDialog } from '@/components/shell/DatabaseDialog';
-import { closedState, useConnections } from '@/stores/connections';
 import { useUi } from '@/stores/ui';
 import { useQuery } from '@/stores/query';
 import { clamp01, Enter, useSpring } from '@/lib/spring';
-import { cn, version } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 
 type Side = 'sidebar' | 'inspector';
 const sides: Side[] = ['sidebar', 'inspector'];
@@ -124,7 +121,17 @@ function SidePanel({
         spring(open ? 1 : 0);
     }, [open]); // Only a change of open starts a move
 
-    const handle = <ResizableHandle className={cn('bg-border-soft', !open && !rest && 'invisible')} disabled={!open} />;
+    // Unseen until pointed at, except the line beside the right panel. Shut, the sidebar's handle is the sheet's left margin
+    const handle = (
+        <ResizableHandle
+            className={cn(
+                'data-[separator=active]:bg-primary data-[separator=hover]:bg-primary/40',
+                side === 'left' ? 'bg-transparent' : 'bg-line',
+                !open && !rest && (side === 'left' ? 'invisible w-2' : 'invisible'),
+            )}
+            disabled={!open}
+        />
+    );
     return (
         <>
             {side === 'right' && handle}
@@ -137,7 +144,8 @@ function SidePanel({
                 minSize={id === 'sidebar' ? 200 : 240}
                 maxSize={480}
                 // The sidebar's content is pinned to its moving right edge, like a drawer
-                className={cn('flex', side === 'left' && 'justify-end')}
+                // The right panel is the sheet's right end
+                className={cn('flex', side === 'left' ? 'justify-end' : 'rounded-r-sheet bg-sheet')}
                 onResize={(size) => {
                     if (size.asPercentage === 0 && open && !run.current) onDragClosed();
                 }}
@@ -156,24 +164,78 @@ function SidePanel({
     );
 }
 
+/** A docked inspector must leave the grid this much */
+const GRID_MIN = 480;
+const INSPECTOR = 300;
+
+/** Whether the main area and the inspector together are too narrow to sit side by side */
+function useNarrow(main: RefObject<HTMLDivElement | null>, area: RefObject<HTMLDivElement | null>) {
+    const [narrow, setNarrow] = useState(false);
+    useLayoutEffect(() => {
+        const el = main.current;
+        if (!el) return;
+        // From the main area's left edge to the window's margin: the same whether the inspector is docked or not
+        const resized = new ResizeObserver(() => {
+            const right = area.current?.getBoundingClientRect().right ?? 0;
+            setNarrow(right - 8 - el.getBoundingClientRect().left < GRID_MIN + INSPECTOR);
+        });
+        resized.observe(el);
+        return () => resized.disconnect();
+    }, [main, area]);
+    return narrow;
+}
+
+/** The inspector over the grid on a narrow window: Escape closes it, and focus goes back where it came from */
+function InspectorOverlay() {
+    const box = useRef<HTMLDivElement>(null);
+    const [opener] = useState(() => document.activeElement as HTMLElement | null);
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            // A field, menu or dialog elsewhere takes its own Escape first
+            const from = e.target as HTMLElement;
+            if (!box.current?.contains(from) && from.closest('input, textarea, [contenteditable], [role=dialog], [role=alertdialog], [role=menu]'))
+                return;
+            useUi.setState({ inspectorOpen: false });
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, []);
+    useLayoutEffect(() => {
+        const el = box.current;
+        return () => {
+            if (el?.contains(document.activeElement) && opener?.isConnected) opener.focus();
+        };
+    }, [opener]);
+    return (
+        <div ref={box} className="absolute top-0 right-2 bottom-2 z-30 overflow-hidden rounded-sheet surface-float" style={{ width: INSPECTOR }}>
+            <Enter x={16} className="h-full">
+                <TableInspector />
+            </Enter>
+        </div>
+    );
+}
+
 // Opens straight into the workspace: no welcome screen, no sign-in wall, no loading screen
 function App() {
     const sidebarOpen = useUi((s) => s.sidebarOpen);
     const view = useUi((s) => s.view);
     // One slot on the right: Changes stands in for the inspector while open, so the editor keeps its width
     const right = useUi((s) => (s.changesOpen ? 'changes' : s.inspectorOpen ? 'inspector' : null));
+    const area = useRef<HTMLDivElement>(null);
+    const main = useRef<HTMLDivElement>(null);
+    const narrow = useNarrow(main, area);
+    const overlaid = narrow && right === 'inspector';
+    const docked = overlaid ? null : right;
     // What the right slot last showed, so a closing panel keeps its content until it's shut
     const [shown, setShown] = useState(right ?? 'inspector');
-    if (right && right !== shown) setShown(right);
-    const connections = useConnections((s) => s.connections);
-    const failed = useConnections((s) => Object.values(s.closed).filter((c) => closedState(c) === 'failed').length);
+    if (docked && docked !== shown) setShown(docked);
     const fileError = useQuery((s) => s.fileError);
-    const status = connections.length === 0 ? 'No connection' : connections.length === 1 ? connections[0].label : `${connections.length} open`;
     // Saves panel sizes to localStorage so they come back on the next launch
     const layout = useDefaultLayout({ id: 'qc-workspace', panelIds, storage: localStorage });
     const shared: Shared = {
         group: useRef<GroupImperativeHandle>(null),
-        main: useRef<HTMLDivElement>(null),
+        main,
         openPct: useRef({}),
         lag: useRef({ sidebar: 0, inspector: 0 }),
     };
@@ -207,13 +269,10 @@ function App() {
     };
 
     return (
-        <div className="flex h-full flex-col">
+        <div className="flex h-full flex-col bg-shell">
             <TopBar />
             {fileError && (
-                <div
-                    role="alert"
-                    className="flex flex-none items-center gap-3 border-b border-danger/30 bg-danger-soft px-3 py-1.5 text-xs text-danger"
-                >
+                <div role="alert" className="mx-2 mb-2 flex flex-none items-center gap-3 rounded-md bg-danger-soft px-3 py-1.5 text-xs text-danger">
                     <span className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere">{fileError}</span>
                     <button
                         type="button"
@@ -224,8 +283,7 @@ function App() {
                     </button>
                 </div>
             )}
-            <div className="flex min-h-0 flex-1">
-                <Rail />
+            <div ref={area} className="relative flex min-h-0 flex-1 pr-2 pb-2">
                 <ResizablePanelGroup orientation="horizontal" groupRef={shared.group} defaultLayout={initialLayout} onLayoutChanged={onLayoutChanged}>
                     <SidePanel
                         id="sidebar"
@@ -237,14 +295,19 @@ function App() {
                     >
                         <Sidebar />
                     </SidePanel>
-                    <ResizablePanel id="main" elementRef={shared.main} minSize={360}>
+                    <ResizablePanel
+                        id="main"
+                        elementRef={shared.main}
+                        minSize={docked === 'inspector' ? GRID_MIN : 360}
+                        className={cn('rounded-l-sheet bg-sheet', docked === null && 'rounded-r-sheet')}
+                    >
                         {/* The audit log and settings take the whole area; every other view keeps the editor here */}
                         {view === 'audit' ? <AuditLog /> : view === 'settings' ? <SettingsPage /> : <Workspace />}
                     </ResizablePanel>
                     <SidePanel
                         id="inspector"
                         side="right"
-                        open={right !== null}
+                        open={docked !== null}
                         defaultSize={shown === 'changes' ? 340 : 300}
                         contentKey={shown}
                         shared={shared}
@@ -253,21 +316,8 @@ function App() {
                         {shown === 'changes' ? <ChangesPanel /> : <TableInspector />}
                     </SidePanel>
                 </ResizablePanelGroup>
+                {overlaid && <InspectorOverlay />}
             </div>
-            <footer className="flex h-6 flex-none items-center gap-4 border-t border-border-soft bg-chrome px-3 text-[11.5px] text-fg3">
-                {/* One line at any width: a long label truncates (full text on hover) instead of wrapping */}
-                <span className="flex min-w-0 items-center gap-1.5" title={status}>
-                    <StatusDot state={connections.length ? 'open' : 'closed'} />
-                    <span className="truncate">{status}</span>
-                </span>
-                {failed > 0 && (
-                    <span className="flex flex-none items-center gap-1.5">
-                        <StatusDot state="failed" />
-                        {failed} failed
-                    </span>
-                )}
-                <span className="ml-auto flex-none">Local · v{version}</span>
-            </footer>
             {/* Opened from the sidebar, the welcome screen and Local servers */}
             <CreateLocalDialog />
             {/* Opened from a graph, the inspector or a table's grid */}

@@ -1,17 +1,19 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { OpenIcon } from '@/lib/icons';
 import { commands, type DetailColumn, type ResultColumn, type TableDetails } from '@/bindings';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Input } from '@/components/ui/input';
+import { SearchSelect } from '@/components/ui/search-select';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { errorMessage, type Connection } from '@/stores/connections';
 import { useUi, type Inspected } from '@/stores/ui';
 import { filterKindOf } from '@/lib/column-filter';
 import { dateParts, isZoned, labelColumnOf, toColumnZone, withDay, withTime } from '@/lib/cell-field';
 import { detailsOf, tableKey } from '@/lib/table-details';
+import { databaseOf } from '@/lib/engines';
 import { cn } from '@/lib/utils';
-import { calendarClass, calendarClassNames, fromDay, toDay, withSeconds } from './ColumnFilterForm';
+import { fromDay, toDay, withSeconds } from '@/lib/days';
 
 type Option = { value: string | null; label?: string | null };
 
@@ -42,8 +44,7 @@ export function fieldOf(
     if (column.kind === 'binary') return { nullable, type: 'text', readOnly: 'Read-only: binary values can’t be edited here' };
     if (detail?.references && detail.referencesColumn) {
         const schema = detail.referencesSchema ?? '';
-        // MySQL's schemas are its databases
-        const database = engine === 'mysql' ? schema : at.database;
+        const database = databaseOf(engine, at.database, schema);
         return {
             nullable,
             type: 'ref',
@@ -85,10 +86,6 @@ export function useFields(
     }, [columns, details, engine, at.connectionId, at.database, locked]);
 }
 
-/** Postgres prints a boolean as t or f: the same value as the option that writes it */
-const sameValue = (a: string | null, b: string | null) =>
-    a === b || (a !== null && b !== null && ({ t: 'true', f: 'false' }[a] ?? a) === ({ t: 'true', f: 'false' }[b] ?? b));
-
 type Done = (to: string | null | undefined, refocus: boolean) => void;
 
 type Props = {
@@ -115,7 +112,7 @@ export function CellEditor({ value, field, onDone, className }: Props) {
     const finish: Done = (to, refocus) => {
         if (done.current) return;
         done.current = true;
-        onDone(to === undefined || sameValue(to, value) ? undefined : to, refocus);
+        onDone(to === undefined || to === value ? undefined : to, refocus);
     };
     return (
         // The grid's own keys (arrows, Space, copy) and clicks stay out, the popover's included: React bubbles through portals
@@ -187,13 +184,13 @@ function Shell({
     );
 }
 
-const ZONES = Intl.supportedValuesOf('timeZone');
+// '' is the column's own zone: nothing to convert
+const ZONE_OPTIONS = [{ value: '', label: 'Column’s time zone' }, ...Intl.supportedValuesOf('timeZone').map((z) => ({ value: z, label: z }))];
 
 function DateEditor({ value, field, finish, className }: { value: string | null; field: CellField; finish: Done; className?: string }) {
     const timed = field.type === 'datetime';
     const [draft, setDraft] = useState(value ?? '');
     const parts = dateParts(draft);
-    // '' is the column's own zone: nothing to convert
     const [tz, setTz] = useState('');
     const keep = (refocus: boolean) => {
         const text = draft.trim();
@@ -210,7 +207,7 @@ function DateEditor({ value, field, finish, className }: { value: string | null;
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && keep(true)}
-                className="h-7 font-data"
+                className="font-data"
             />
             <Calendar
                 mode="single"
@@ -223,24 +220,8 @@ function DateEditor({ value, field, finish, className }: { value: string | null;
                     if (timed) setDraft(next);
                     else finish(next, true);
                 }}
-                className={calendarClass}
-                classNames={calendarClassNames}
             />
-            {field.zoned && (
-                <select
-                    aria-label="Time zone"
-                    value={tz}
-                    onChange={(e) => setTz(e.target.value)}
-                    className="h-7 rounded-md border border-border bg-transparent px-2 text-xs text-fg2"
-                >
-                    <option value="">Column’s time zone</option>
-                    {ZONES.map((z) => (
-                        <option key={z} value={z}>
-                            {z}
-                        </option>
-                    ))}
-                </select>
-            )}
+            {field.zoned && <SearchSelect aria-label="Time zone" value={tz} onValueChange={setTz} options={ZONE_OPTIONS} className="w-full" />}
             <div className="flex items-center gap-1.5">
                 {timed && (
                     <Input
@@ -250,16 +231,16 @@ function DateEditor({ value, field, finish, className }: { value: string | null;
                         disabled={!parts}
                         value={parts?.time ? withSeconds(parts.time) : ''}
                         onChange={(e) => e.target.value && setDraft(withTime(draft, withSeconds(e.target.value)))}
-                        className="h-7 w-32 px-2 font-data text-xs"
+                        className="w-32 px-2 font-data"
                     />
                 )}
                 {field.nullable && (
-                    <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={() => finish(null, true)}>
+                    <Button type="button" variant="ghost" className="ml-auto" onClick={() => finish(null, true)}>
                         Set NULL
                     </Button>
                 )}
                 {timed && (
-                    <Button type="button" size="sm" className={cn(!field.nullable && 'ml-auto')} onClick={() => keep(true)}>
+                    <Button type="button" className={cn(!field.nullable && 'ml-auto')} onClick={() => keep(true)}>
                         Done
                     </Button>
                 )}
@@ -381,13 +362,13 @@ function LabelPicker({ lookup }: { lookup: ReturnType<typeof useLookup> }) {
                 type="button"
                 onClick={() => setOpen(!open)}
                 aria-expanded={open}
-                className="flex max-w-full items-center gap-1 rounded text-fg3 outline-none hover:text-fg2 focus-visible:ring-2 focus-visible:ring-ring/70"
+                className="flex max-w-full items-center gap-1 rounded-sm text-fg3 outline-none hover:text-fg2 focus-visible:ring-2 focus-visible:ring-ring/70"
                 title="Choose which columns name each row"
             >
                 <span className="flex-none">Label:</span>
                 <span className="truncate text-fg2">{labels.length ? labels.join(' · ') : 'id only'}</span>
                 {automatic && <span className="flex-none text-fg4">(automatic)</span>}
-                <ChevronDown className={cn('size-3 flex-none transition-transform', open && 'rotate-180')} aria-hidden />
+                <OpenIcon className={cn('size-3.5 flex-none transition-transform', open && 'rotate-180')} aria-hidden />
             </button>
             {open && (
                 <div role="group" aria-label="Label columns" className="mt-1 max-h-36 overflow-auto rounded-md border border-border-soft p-1">
@@ -400,7 +381,7 @@ function LabelPicker({ lookup }: { lookup: ReturnType<typeof useLookup> }) {
                                 role="menuitemcheckbox"
                                 aria-checked={at >= 0}
                                 onClick={() => toggle(c)}
-                                className="group/label flex w-full items-center gap-2 rounded px-1.5 py-1 text-left outline-none hover:bg-hover focus-visible:bg-hover"
+                                className="group/label flex w-full items-center gap-2 rounded-sm px-1.5 py-1 text-left outline-none hover:bg-hover focus-visible:bg-hover"
                             >
                                 <span
                                     aria-hidden
@@ -419,7 +400,7 @@ function LabelPicker({ lookup }: { lookup: ReturnType<typeof useLookup> }) {
                         <button
                             type="button"
                             onClick={() => choose(null)}
-                            className="mt-1 w-full rounded px-1.5 py-1 text-left text-fg3 outline-none hover:bg-hover hover:text-fg2 focus-visible:bg-hover"
+                            className="mt-1 w-full rounded-sm px-1.5 py-1 text-left text-fg3 outline-none hover:bg-hover hover:text-fg2 focus-visible:bg-hover"
                         >
                             Automatic
                         </button>
@@ -444,7 +425,7 @@ function PickEditor({ value, field, finish, className }: { value: string | null;
     const [active, setActive] = useState(() =>
         Math.max(
             0,
-            options.findIndex((o) => sameValue(o.value, value)),
+            options.findIndex((o) => o.value === value),
         ),
     );
     const at = Math.min(active, options.length - 1);
@@ -491,7 +472,6 @@ function PickEditor({ value, field, finish, className }: { value: string | null;
                         setActive(0);
                     }}
                     onKeyDown={(e) => move(e.key) && e.preventDefault()}
-                    className="h-7 text-xs"
                 />
             )}
             <ul
@@ -503,7 +483,7 @@ function PickEditor({ value, field, finish, className }: { value: string | null;
                 aria-activedescendant={!searchable && options[at] ? optionId(at) : undefined}
                 onKeyDown={(e) => move(e.key) && e.preventDefault()}
                 className={cn(
-                    '-mx-1 max-h-60 overflow-auto rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/70',
+                    '-mx-1 max-h-60 overflow-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/70',
                     ref && lookup.stale && 'opacity-60',
                 )}
             >
@@ -516,9 +496,9 @@ function PickEditor({ value, field, finish, className }: { value: string | null;
                         onMouseMove={() => i !== at && setActive(i)}
                         onClick={() => finish(o.value, true)}
                         className={cn(
-                            'flex items-baseline gap-2 rounded px-2 py-1 text-xs',
+                            'flex items-baseline gap-2 rounded-sm px-2 py-1 text-xs',
                             i === at && 'bg-primary-soft',
-                            sameValue(o.value, value) && 'font-medium',
+                            o.value === value && 'font-medium',
                         )}
                     >
                         {o.value === null ? (

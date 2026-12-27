@@ -12,11 +12,11 @@ export function AccountButton() {
     return (
         <Dialog>
             <DialogTrigger asChild>
-                <Button variant="ghost" size="sm" disabled={session.isPending}>
+                <Button variant="ghost" disabled={session.isPending}>
                     {user ? user.name : 'Sign in'}
                 </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-sm">
+            <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-sm">
                 <DialogHeader>
                     <DialogTitle>{user ? 'Account' : 'Sign in to QluePrint'}</DialogTitle>
                     <DialogDescription>

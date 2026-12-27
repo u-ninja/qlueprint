@@ -1,6 +1,5 @@
 import { Fragment, lazy, Suspense } from 'react';
 import { useDefaultLayout } from 'react-resizable-panels';
-import { Database, FileCode2, FileUp, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
@@ -21,12 +20,12 @@ import { SheetTabs } from './SheetTabs';
 const SqlEditor = lazy(() => import('@/components/workspace/SqlEditor'));
 
 const startActions = [
-    { icon: Database, title: 'Connect to a database', detail: 'PostgreSQL, MySQL or SQLite.', connect: true },
-    { icon: Server, title: 'Create a local database', detail: 'PostgreSQL, MySQL or MariaDB in Docker, or a SQLite file.', local: true },
-    { icon: FileUp, title: 'Open SQL file', detail: 'Open an existing .sql file. No connection needed.', file: true },
+    { title: 'Connect to a database', detail: 'PostgreSQL, MySQL, MariaDB, SQL Server, Azure SQL or SQLite.', connect: true },
+    { title: 'Create a local database', detail: 'PostgreSQL, MySQL or MariaDB in Docker, or a SQLite file.', local: true },
+    { title: 'Open SQL file', detail: 'Open an existing .sql file. No connection needed.', file: true },
 ];
 
-const startActionClass = 'h-auto w-full items-start justify-start gap-3 px-3 py-2.5 text-left font-normal whitespace-normal';
+const startActionClass = 'h-auto w-full items-start justify-start px-3 py-2.5 text-left font-normal whitespace-normal';
 
 function Welcome() {
     const setCreateOpen = useLocal((s) => s.setCreateOpen);
@@ -40,15 +39,12 @@ function Welcome() {
                     QluePrint runs on this machine. Connections and drafts stay here, passwords go to your system’s credential store.
                 </p>
                 <ul className="mt-5 flex flex-col gap-1">
-                    {startActions.map(({ icon: Icon, title, detail, connect, local, file }) => {
+                    {startActions.map(({ title, detail, connect, local, file }) => {
                         const content = (
-                            <>
-                                <Icon className="mt-0.5 size-4 text-fg3" aria-hidden />
-                                <span>
-                                    <span className="block font-medium">{title}</span>
-                                    <span className="block text-fg3">{detail}</span>
-                                </span>
-                            </>
+                            <span>
+                                <span className="block font-medium">{title}</span>
+                                <span className="block text-fg3">{detail}</span>
+                            </span>
                         );
                         return (
                             <li key={title}>
@@ -98,7 +94,7 @@ function EditorAndResults() {
                     <SqlEditor />
                 </Suspense>
             </ResizablePanel>
-            <ResizableHandle className="bg-border-soft" />
+            <ResizableHandle className="bg-transparent data-[separator=active]:bg-primary data-[separator=hover]:bg-primary/40" />
             <ResizablePanel id="results" defaultSize="40%" minSize={80}>
                 <ResultsPanel />
             </ResizablePanel>
@@ -119,8 +115,8 @@ function NothingOpen() {
     return (
         <section aria-label="No open tabs" className="grid flex-1 place-items-center p-6">
             <div className="flex w-full max-w-xs flex-col items-center gap-5 text-center">
-                <Button variant="outline" onClick={newQuery}>
-                    <FileCode2 aria-hidden /> New query
+                <Button variant="ghost" onClick={newQuery}>
+                    New query
                 </Button>
                 <dl className="grid w-full grid-cols-[1fr_auto] gap-x-6 gap-y-2.5 text-left text-fg3">
                     {shortcuts.map(([what, keys]) => (

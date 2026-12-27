@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Check, Copy, X } from 'lucide-react';
+import { CheckIcon, CopyIcon, CloseIcon } from '@/lib/icons';
 import { useCopy } from '@/lib/use-copy';
 import type { ResultColumn } from '@/bindings';
 import { cn, count } from '@/lib/utils';
@@ -86,15 +86,15 @@ export function ValuePanel({ column, row, value, onClose }: Props) {
     const number = column.kind === 'number' && value !== null && value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : undefined;
 
     const copy = () => copyText(pretty ?? value);
-    const toggle = 'rounded px-1.5 py-0.5 text-xs hover:bg-hover hover:text-foreground aria-pressed:bg-hover aria-pressed:text-foreground';
-    const icon = 'grid size-6 flex-none place-items-center rounded text-fg3 hover:bg-hover hover:text-foreground';
+    const toggle = 'h-(--control) rounded-sm px-2 text-sm hover:bg-hover hover:text-foreground aria-pressed:bg-hover aria-pressed:text-foreground';
+    const icon = 'grid size-(--control) flex-none place-items-center rounded-sm text-fg3 hover:bg-hover hover:text-foreground';
 
     return (
         <aside
             aria-label={`Value of ${column.name}, row ${row}`}
             className="flex h-full w-[340px] flex-none flex-col border-l border-border-soft bg-surface"
         >
-            <header className="flex h-9 flex-none items-center gap-2 border-b border-border-soft pr-1.5 pl-3 text-xs">
+            <header className="flex h-10 flex-none items-center gap-2 pr-1.5 pl-3.5 text-xs">
                 <span className="min-w-0 truncate font-medium" title={column.name}>
                     {column.name}
                 </span>
@@ -118,17 +118,17 @@ export function ValuePanel({ column, row, value, onClose }: Props) {
                         title="Copy value"
                         className={cn(icon, 'disabled:opacity-40')}
                     >
-                        {copied ? <Check className="size-3.5 text-success" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+                        {copied ? <CheckIcon className="size-4 text-success" aria-hidden /> : <CopyIcon className="size-4" aria-hidden />}
                     </button>
                     <button onClick={onClose} aria-label="Close value panel" title="Close (Esc)" className={icon}>
-                        <X className="size-3.5" aria-hidden />
+                        <CloseIcon className="size-4" aria-hidden />
                     </button>
                 </span>
             </header>
 
             {/* What the raw text means, when it isn't obvious from it */}
             {(date || number !== undefined || column.kind === 'binary') && value !== null && (
-                <p className="flex-none border-b border-border-soft px-3 py-2 text-xs text-fg2">
+                <p className="flex-none px-3.5 pb-2 text-xs text-fg2">
                     {date ??
                         (number !== undefined
                             ? number.toLocaleString(undefined, { maximumFractionDigits: 20 })
@@ -136,7 +136,7 @@ export function ValuePanel({ column, row, value, onClose }: Props) {
                 </p>
             )}
 
-            <div className="min-h-0 flex-1 overflow-auto p-3 select-text">
+            <div className="min-h-0 flex-1 overflow-auto px-3.5 py-2 select-text">
                 {value === null ? (
                     <NullMark />
                 ) : (
@@ -147,7 +147,7 @@ export function ValuePanel({ column, row, value, onClose }: Props) {
             </div>
 
             {value !== null && (
-                <footer className="flex h-6 flex-none items-center gap-3 border-t border-border-soft px-3 text-xs text-fg4">
+                <footer className="flex h-8 flex-none items-center gap-3 px-3.5 text-xs text-fg3">
                     <span>{count(value.length, 'character')}</span>
                     <span>{count(value.split('\n').length, 'line')}</span>
                 </footer>

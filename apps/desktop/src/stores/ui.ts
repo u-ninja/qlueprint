@@ -1,18 +1,20 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { motion, setMotion, type Motion } from '@/lib/spring';
+import type { Shown } from '@/lib/shown';
 import { fontChoices, fontStack, quoteFamily, usedFonts, type FontChoice, type FontChoices, type FontSlot } from '@/lib/fonts';
 
 export type Theme = 'light' | 'dark' | 'system';
-export type View = 'workspace' | 'connections' | 'servers' | 'queries' | 'history' | 'audit' | 'settings';
+const viewNames = ['workspace', 'servers', 'history', 'audit', 'settings'] as const;
+export type View = (typeof viewNames)[number];
 
 function isView(value: unknown): value is View {
-    return typeof value === 'string' && ['workspace', 'connections', 'servers', 'queries', 'history', 'audit', 'settings'].includes(value);
+    return (viewNames as readonly unknown[]).includes(value);
 }
 
-/** The table the inspector shows: picked with a single click in the explorer */
 export type ResultsTab = 'results' | 'messages' | 'plan';
 
+/** The table the inspector shows: picked with a single click in the explorer */
 export type Inspected = { connectionId: string; database: string; schema: string; table: string };
 
 /** A local workspace, e.g. one per client: its own saved connections and query tabs */
@@ -59,6 +61,9 @@ type UiState = {
     paletteOpen: boolean;
     setPaletteOpen: (open: boolean) => void;
     setTheme: (theme: Theme) => void;
+    /** Draws a clear edge around fields, groups and plain buttons (index.css, --edge) */
+    strongOutlines: boolean;
+    setStrongOutlines: (on: boolean) => void;
     setMotion: (motion: Motion) => void;
     setView: (view: View) => void;
     toggleSidebar: () => void;
@@ -68,6 +73,10 @@ type UiState = {
     setResultsTab: (tab: ResultsTab) => void;
     /** Shows a table in the inspector, opening it */
     inspect: (target: Inspected) => void;
+    /** Workspace id → the connection and database its explorer shows (stores/shown.ts) */
+    shown: Record<string, Shown>;
+    /** Shows a connection and database in the current workspace; no query tab changes */
+    show: (savedId: string, database: string | null) => void;
     /** Local first, then in the order made */
     workspaces: WorkspaceInfo[];
     /** The shown one; switch with the query store's switchWorkspace, which swaps the tabs too */
@@ -87,6 +96,8 @@ export const useUi = create<UiState>()(
     persist(
         (set) => ({
             theme: 'system',
+            strongOutlines: false,
+            setStrongOutlines: (strongOutlines) => set({ strongOutlines }),
             motion: 'spring',
             fonts: fontChoices(),
             setFont: (slot, choice) => set((s) => ({ fonts: { ...s.fonts, [slot]: choice } })),
@@ -119,6 +130,14 @@ export const useUi = create<UiState>()(
             setChangesOpen: (changesOpen) => set({ changesOpen }),
             setResultsTab: (resultsTab) => set({ resultsTab }),
             inspect: (inspected) => set({ inspected, inspectorOpen: true }),
+            shown: {},
+            show: (savedId, database) =>
+                set((s) => {
+                    const now = s.shown[s.workspace];
+                    return now?.savedId === savedId && now.database === database
+                        ? s
+                        : { shown: { ...s.shown, [s.workspace]: { savedId, database } } };
+                }),
             workspaces: [LOCAL],
             workspace: LOCAL_WORKSPACE,
             placement: {},
@@ -143,6 +162,7 @@ export const useUi = create<UiState>()(
             name: 'qc-ui',
             partialize: ({
                 theme,
+                strongOutlines,
                 motion,
                 fonts,
                 checkUpdates,
@@ -154,8 +174,10 @@ export const useUi = create<UiState>()(
                 workspace,
                 placement,
                 lookupLabels,
+                shown,
             }) => ({
                 theme,
+                strongOutlines,
                 motion,
                 fonts,
                 checkUpdates,
@@ -167,6 +189,7 @@ export const useUi = create<UiState>()(
                 workspace,
                 placement,
                 lookupLabels,
+                shown,
             }),
             merge: (persisted, current) => {
                 const saved = persisted as Partial<UiState>;
@@ -232,6 +255,12 @@ function applyTheme(reveal = false) {
         .catch(() => {});
 }
 
+function applyOutlines() {
+    const { dataset } = document.documentElement;
+    if (useUi.getState().strongOutlines) dataset.outlines = 'strong';
+    else delete dataset.outlines;
+}
+
 /** Points the CSS font variables (index.css) at the chosen fonts and loads them */
 function applyFonts() {
     const { fonts } = useUi.getState();
@@ -247,11 +276,13 @@ function applyFonts() {
 
 // Runs at import, before the first render, so the saved theme, fonts and motion apply without a flash
 applyTheme();
+applyOutlines();
 /** main.tsx renders once this settles, so the first paint is already in the interface font */
 export const fontsReady = applyFonts();
 setMotion(useUi.getState().motion);
 useUi.subscribe((s, prev) => {
     if (s.theme !== prev.theme) applyTheme(true);
+    if (s.strongOutlines !== prev.strongOutlines) applyOutlines();
     if (s.motion !== prev.motion) setMotion(s.motion);
     if (s.fonts !== prev.fonts) void applyFonts();
 });

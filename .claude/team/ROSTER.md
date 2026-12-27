@@ -26,7 +26,7 @@
 | --- | --- | --- | --- |
 | `tom` | State, Types & Performance Engineer | sonnet | The Zustand stores in apps/desktop/src/stores and their persistence; Strict typing, the generated src/bindings.ts and shared types; Render cost, bundle size and React Compiler compatibility |
 | `liv` | Grid, Editing & Filtering Engineer | sonnet | ResultsGrid, virtualised rows and column behaviour in src/components/workspace; Staged cell edits, undo/redo and the Changes panel (stores/query.ts, ChangesPanel.tsx); WhereBar, ColumnFilterForm and lib/column-filter.ts; Row-copy, CSV/TSV export and clipboard formats; ValuePanel, TableInspector and cell formatting for JSON, dates, binaries and enums |
-| `ben` | Diagram & Explorer Engineer | sonnet | The diagram view: src/components/diagram, schema-graph.ts, schema-ddl.ts and stores/diagram.ts; Explorer.tsx: the connection > schema > table tree, filtering and context menus; Layered layout, topological order, cycles and reachability for the diagram |
+| `ben` | Diagram & Explorer Engineer | sonnet | The diagram view: src/components/diagram, schema-graph.ts, schema-ddl.ts and stores/diagram.ts; Explorer.tsx and the top bar’s connection and database menus: the schema > table tree, filtering and context menus; Layered layout, topological order, cycles and reachability for the diagram |
 | `nat` | Settings, Dialogs & Schedules Engineer | sonnet | Settings, the welcome screen, What's new and update flows; Dialogs, forms and menus built on Radix and shadcn in src/components/ui; SchedulesPage, AuditLog and their lists and details; Shortcuts, the command palette and focus management |
 
 ## Design

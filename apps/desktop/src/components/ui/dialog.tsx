@@ -5,7 +5,7 @@ import { cn } from 'cn';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 
 import { Button } from '@/components/ui/button';
-import { XIcon } from 'lucide-react';
+import { CloseIcon } from '@/lib/icons';
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
     return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -28,7 +28,7 @@ function DialogOverlay({ className, ...props }: React.ComponentProps<typeof Dial
         <DialogPrimitive.Overlay
             data-slot="dialog-overlay"
             className={cn(
-                'fixed inset-0 isolate z-50 bg-black/10 duration-200 ease-spring supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
+                'fixed inset-0 isolate z-50 bg-(--veil) duration-200 ease-spring data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
                 className,
             )}
             {...props}
@@ -50,7 +50,7 @@ function DialogContent({
             <DialogPrimitive.Content
                 data-slot="dialog-content"
                 className={cn(
-                    'fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 drafted-ticks surface-float rounded-[10px] p-4 text-sm text-popover-foreground duration-200 ease-spring outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+                    'fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 surface-float rounded-xl p-5 text-sm text-popover-foreground duration-200 ease-spring outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
                     className,
                 )}
                 {...props}
@@ -58,9 +58,8 @@ function DialogContent({
                 {children}
                 {showCloseButton && (
                     <DialogPrimitive.Close data-slot="dialog-close" asChild>
-                        <Button variant="ghost" className="absolute top-2 right-2" size="icon-sm">
-                            <XIcon />
-                            <span className="sr-only">Close</span>
+                        <Button variant="ghost" className="absolute top-3 right-3" size="icon" aria-label="Close" title="Close">
+                            <CloseIcon />
                         </Button>
                     </DialogPrimitive.Close>
                 )}
@@ -82,15 +81,11 @@ function DialogFooter({
     showCloseButton?: boolean;
 }) {
     return (
-        <div
-            data-slot="dialog-footer"
-            className={cn('-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end', className)}
-            {...props}
-        >
+        <div data-slot="dialog-footer" className={cn('flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end', className)} {...props}>
             {children}
             {showCloseButton && (
                 <DialogPrimitive.Close asChild>
-                    <Button variant="outline">Close</Button>
+                    <Button variant="ghost">Close</Button>
                 </DialogPrimitive.Close>
             )}
         </div>

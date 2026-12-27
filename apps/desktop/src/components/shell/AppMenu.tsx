@@ -136,7 +136,7 @@ export function AppMenu({ actions }: { actions: Actions }) {
                 <MenubarMenu key={menu.label} value={menu.label}>
                     <MenubarTrigger
                         data-menu={menu.label}
-                        className="h-7 rounded-md px-2 py-0 text-[14px] font-normal text-fg2 hover:bg-hover hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
+                        className="h-(--control) rounded-md px-2 py-0 text-[14px] font-normal text-fg2 hover:bg-hover hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
                     >
                         {menu.label}
                     </MenubarTrigger>

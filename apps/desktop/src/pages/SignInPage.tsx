@@ -62,7 +62,7 @@ export function SignInPage() {
                 or
                 <Separator className="flex-1" />
             </div>
-            <Button variant="outline" onClick={() => signInWithGoogle(setError).catch((err) => setError(String(err)))}>
+            <Button variant="ghost" onClick={() => signInWithGoogle(setError).catch((err) => setError(String(err)))}>
                 Continue with Google
             </Button>
             {error && (

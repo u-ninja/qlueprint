@@ -1,11 +1,12 @@
 import { useState, type ComponentProps, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, CircleAlert, Filter, ListFilter, Lock, X, type LucideIcon } from 'lucide-react';
+import { iconButton } from '@/components/ui/button';
+import { SortDownIcon, SortUpIcon, ProblemIcon, FilterIcon, LockedIcon, CloseIcon, type Icon as Glyph } from '@/lib/icons';
 import { commands } from '@/bindings';
 import { StatusDot } from '@/components/shell/StatusDot';
 import { engineName } from '@/lib/engines';
 import { describeFilter, type ColumnFilter } from '@/lib/column-filter';
 import { cn, count, saveShortcut } from '@/lib/utils';
-import { errorMessage, useConnections } from '@/stores/connections';
+import { closedState, errorMessage, useConnections } from '@/stores/connections';
 import { useUi } from '@/stores/ui';
 import { ALL_ROWS, editCount, qualifiedName, whereClause, type Outcome, type Sort, type TableTab } from '@/stores/query';
 
@@ -34,7 +35,7 @@ export function LoadAllButton({ total, onClick }: { total: number | null; onClic
 }
 
 /** Something shaping the rows (a filter, the sort), shown with a button that removes it */
-export type Chip = { key: string; icon: LucideIcon; text: ReactNode; title: string; clearLabel: string; onClear: () => void };
+export type Chip = { key: string; icon: Glyph; text: ReactNode; title: string; clearLabel: string; onClear: () => void };
 
 /** What shapes a result's rows in the grid */
 export type Shape = { sort: Sort | null; filters: ColumnFilter[] };
@@ -44,7 +45,7 @@ export function shapeChips({ sort, filters }: Shape, change: (change: Partial<Sh
     return [
         ...filters.map((f) => ({
             key: `filter:${f.column}`,
-            icon: ListFilter,
+            icon: FilterIcon,
             text: <span className="font-mono">{describeFilter(f)}</span>,
             title: describeFilter(f),
             clearLabel: `Clear filter on ${f.column}`,
@@ -54,7 +55,7 @@ export function shapeChips({ sort, filters }: Shape, change: (change: Partial<Sh
             ? [
                   {
                       key: 'sort',
-                      icon: sort.desc ? ArrowDown : ArrowUp,
+                      icon: sort.desc ? SortDownIcon : SortUpIcon,
                       text: (
                           <>
                               Sorted by <span className="text-fg2">{sort.column}</span>
@@ -88,6 +89,8 @@ type Props = {
 /** VS Code–style footer under a result: where the rows come from, how many, and what shapes them */
 export function StatusBar({ label, connectionId, location, locationTitle, outcome, loading, shown, extra, chips }: Props) {
     const connection = useConnections((s) => s.connections.find((c) => c.id === connectionId));
+    const open = useConnections((s) => s.connections.length);
+    const failed = useConnections((s) => Object.values(s.closed).filter((c) => closedState(c) === 'failed').length);
     const output = outcome?.ok ? outcome.output : null;
     const loaded = output?.rows.length ?? 0;
 
@@ -95,16 +98,19 @@ export function StatusBar({ label, connectionId, location, locationTitle, outcom
         <footer
             aria-label={label}
             // A container: when the panel is narrow, the least useful segments drop out instead of wrapping
-            className="@container flex h-6 flex-none items-center justify-between gap-2 overflow-hidden border-t border-border-soft bg-surface text-xs text-fg3"
+            className="@container flex h-8 flex-none items-center justify-between gap-2 overflow-hidden px-1.5 text-xs text-fg3"
         >
-            <div className="flex h-full min-w-0 items-center">
-                <span className={cn(segment, fluid)} title={connection ? `${connection.label} · ${engineName[connection.kind]}` : 'Disconnected'}>
+            <div className="flex h-full min-w-0 items-center overflow-hidden">
+                <span
+                    className={cn(segment, fluid, 'min-w-16')}
+                    title={`${connection ? `${connection.label} · ${engineName[connection.kind]}` : 'Disconnected'} · ${count(open, 'open connection')}`}
+                >
                     <StatusDot state={connection ? 'open' : 'closed'} />
                     <span className="truncate text-fg2">{connection?.label ?? 'Disconnected'}</span>
                     {connection && <span className="hidden text-fg4 @3xl:inline">{engineName[connection.kind]}</span>}
                 </span>
                 {location && (
-                    <span className={cn(segment, fluid)} title={locationTitle}>
+                    <span className={cn(segment, fluid, 'hidden @xl:flex')} title={locationTitle}>
                         <span className="truncate">{location}</span>
                     </span>
                 )}
@@ -142,26 +148,26 @@ export function StatusBar({ label, connectionId, location, locationTitle, outcom
             <div className="flex h-full min-w-0 items-center">
                 {chips.map(({ key, icon: Icon, text, title, clearLabel, onClear }) => (
                     <span key={key} className={cn(segment, 'pr-0.5')} title={title}>
-                        <Icon aria-hidden className="size-3 flex-none" />
+                        <Icon aria-hidden className="size-3.5 flex-none" />
                         <span className="max-w-60 truncate">{text}</span>
-                        <button
-                            type="button"
-                            aria-label={clearLabel}
-                            title={clearLabel}
-                            onClick={onClear}
-                            className="grid size-4 flex-none place-items-center rounded text-fg4 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
-                        >
-                            <X className="size-3" />
+                        <button type="button" aria-label={clearLabel} title={clearLabel} onClick={onClear} className={iconButton}>
+                            <CloseIcon className="size-3.5" />
                         </button>
                     </span>
                 ))}
+                {failed > 0 && (
+                    <span className={segment}>
+                        <StatusDot state="failed" />
+                        {failed} failed
+                    </span>
+                )}
                 {outcome && !outcome.ok && (
                     <span className={cn(segment, 'text-danger')} title={outcome.error}>
-                        <CircleAlert aria-hidden className="size-3 flex-none" />
+                        <ProblemIcon aria-hidden className="size-3.5 flex-none" />
                         Query failed
                     </span>
                 )}
-                {output && <span className={segment}>{output.elapsedMs.toLocaleString()}&nbsp;ms</span>}
+                {output && <span className={cn(segment, 'hidden @md:flex')}>{output.elapsedMs.toLocaleString()}&nbsp;ms</span>}
             </div>
         </footer>
     );
@@ -200,19 +206,6 @@ export function TableStatusBar({
             setTotal({ for: at, total: { state: 'failed', error: errorMessage(error) } });
         }
     }
-
-    const where: Chip[] = tab.where
-        ? [
-              {
-                  key: 'where',
-                  icon: Filter,
-                  text: <span className="font-mono">{tab.where}</span>,
-                  title: tab.where,
-                  clearLabel: 'Clear WHERE',
-                  onClear: () => onChange({ where: '' }),
-              },
-          ]
-        : [];
 
     return (
         <StatusBar
@@ -262,25 +255,19 @@ export function TableStatusBar({
                         >
                             <span aria-hidden className="size-1.5 rounded-full bg-pencil" />
                             {count(edits, 'unsaved change')}
-                            <span className="font-normal text-fg4">{saveShortcut}</span>
+                            <span className="hidden font-normal text-fg4 @2xl:inline">{saveShortcut}</span>
                         </StatusButton>
-                    )}
-                    {/* The panel shows it itself when open */}
-                    {tab.editsError && !changesOpen && (
-                        <span role="alert" className={cn(segment, fluid, 'text-danger')} title={tab.editsError}>
-                            <CircleAlert aria-hidden className="size-3 flex-none" />
-                            <span className="truncate">{tab.editsError}</span>
-                        </span>
                     )}
                     {readOnly && (
                         <span className={cn(segment, 'text-fg4')} title={readOnly}>
-                            <Lock aria-hidden className="size-3 flex-none" />
+                            <LockedIcon aria-hidden className="size-3.5 flex-none" />
                             {readOnly}
                         </span>
                     )}
                 </>
             }
-            chips={[...where, ...shapeChips(tab, onChange)]}
+            // Its WHERE is in the bar above the rows already
+            chips={shapeChips(tab, onChange)}
         />
     );
 }

@@ -30,14 +30,6 @@ export type SchemaChange =
 /** A staged change; the id lets the review list take one back out */
 export type Staged = SchemaChange & { id: string };
 
-/** Common types to suggest while typing a column's type; any type the database accepts works */
-export const columnTypes: Record<Kind, string[]> = {
-    postgres: ['integer', 'bigint', 'serial', 'text', 'varchar(255)', 'boolean', 'numeric(12,2)', 'timestamptz', 'date', 'uuid', 'jsonb'],
-    mysql: ['int', 'bigint', 'varchar(255)', 'text', 'tinyint(1)', 'decimal(12,2)', 'datetime', 'date', 'json'],
-    mssql: ['int', 'bigint', 'nvarchar(255)', 'nvarchar(max)', 'bit', 'decimal(12,2)', 'datetime2', 'date', 'uniqueidentifier'],
-    sqlite: ['INTEGER', 'TEXT', 'REAL', 'NUMERIC', 'BLOB'],
-};
-
 /** SQLite can’t add a foreign key to a table that exists (that takes rebuilding it), and its keys have no names to drop them by */
 export const supportsForeignKeyDdl = (kind: Kind) => kind !== 'sqlite';
 

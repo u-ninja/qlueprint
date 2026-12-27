@@ -1,10 +1,24 @@
-import { useId, useState, type ComponentProps } from 'react';
-import { Columns3, Copy, Download, Minus, Plus, RefreshCw, Undo2 } from 'lucide-react';
+import { createContext, useContext, type ComponentProps, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { MoreIcon, RefreshIcon } from '@/lib/icons';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+    Menubar,
+    MenubarContent,
+    MenubarItem,
+    MenubarLabel,
+    MenubarMenu,
+    MenubarRadioGroup,
+    MenubarRadioItem,
+    MenubarSeparator,
+    MenubarSub,
+    MenubarSubContent,
+    MenubarSubTrigger,
+    MenubarTrigger,
+} from '@/components/ui/menubar';
 import { Button } from '@/components/ui/button';
+import { textWidth } from '@/lib/fonts';
 import { cn } from '@/lib/utils';
 import { errorMessage } from '@/stores/connections';
 
@@ -12,6 +26,12 @@ import { errorMessage } from '@/stores/connections';
 type ExportFormat = { id: string; label: string; ext: string; text: () => string };
 
 export type Limit = { value: number; options: { value: number; label: string }[]; onChange: (value: number) => void };
+
+/**
+ * Where a grid's toolbar goes: a place in the header row above it (beside the filter or the tabs), so there's
+ * one row, and the pixels it has there. `views` are the header's own entries at the end of More
+ */
+export const ToolbarSlot = createContext<{ el: HTMLElement | null; room: number; views?: ReactNode }>({ el: null, room: 0 });
 
 type Props = {
     /** Each only when the login may; a query result has none */
@@ -25,6 +45,8 @@ type Props = {
     /** `blocked` says why a refresh isn't possible, when it isn't */
     refresh?: { run: () => void; busy: boolean; blocked?: string };
     limit?: Limit;
+    /** Whole rows are selected: Delete and Duplicate take the place of Add row and Export */
+    rowsPicked?: boolean;
     formats: ExportFormat[];
     /** What the export covers, e.g. "1,000 loaded rows" */
     scope: string;
@@ -32,18 +54,36 @@ type Props = {
     onError: (message: string) => void;
 };
 
-function ToolButton({ label, title, ...props }: { label: string } & Omit<ComponentProps<typeof Button>, 'variant' | 'size'>) {
-    return <Button type="button" variant="ghost" size="icon-xs" aria-label={label} title={title ?? label} {...props} />;
+function ToolButton(props: Omit<ComponentProps<typeof Button>, 'variant' | 'size'>) {
+    return <Button type="button" variant="ghost" className="px-2" {...props} />;
 }
 
-/** DBeaver-style strip under a grid: change rows, reload, export, and how many rows to load */
-export function GridToolbar({ onInsert, onAddColumn, onDuplicate, onDelete, restore, refresh, limit, formats, scope, fileName, onError }: Props) {
-    const [exportOpen, setExportOpen] = useState(false);
-    const limitLabel = useId();
-    const editable = onInsert || onDuplicate || onDelete;
+/** One button and the menu it opens. A menubar of one, for its menus; to a screen reader, a plain button */
+function Menu({ trigger, children }: { trigger: ReactNode; children: ReactNode }) {
+    return (
+        <Menubar role="presentation" className="h-auto border-0 p-0">
+            <MenubarMenu>
+                <MenubarTrigger asChild role="button">
+                    {trigger}
+                </MenubarTrigger>
+                <MenubarContent align="end" alignOffset={0} sideOffset={4} className="min-w-44">
+                    {children}
+                </MenubarContent>
+            </MenubarMenu>
+        </Menubar>
+    );
+}
+
+/** A button's width with its word, in the chosen font */
+const widthOf = (label: string) => Math.ceil(textWidth(`500 14px ${document.documentElement.style.getPropertyValue('--font-ui')}`, label)) + 18;
+
+/** One row: change rows, export and reload; what doesn't fit, and the rarer things, are in More */
+export function GridToolbar(props: Props) {
+    const { onInsert, onAddColumn, onDuplicate, onDelete, restore, refresh, limit, rowsPicked, formats, scope, fileName, onError } = props;
+    const { el, room, views } = useContext(ToolbarSlot);
+    if (!el) return null;
 
     async function exportAs(format: ExportFormat) {
-        setExportOpen(false);
         try {
             const path = await save({ defaultPath: `${fileName}.${format.ext}`, filters: [{ name: format.label, extensions: [format.ext] }] });
             if (path) await writeTextFile(path, format.text());
@@ -52,79 +92,117 @@ export function GridToolbar({ onInsert, onAddColumn, onDuplicate, onDelete, rest
         }
     }
 
-    return (
-        <div role="toolbar" aria-label="Rows" className="flex h-8 flex-none items-center gap-0.5 border-t border-border-soft bg-surface px-2">
-            {editable && (
-                <>
-                    <ToolButton label="Add row" title="Add a row, staged until you save" onClick={onInsert} disabled={!onInsert}>
-                        <Plus className="size-4" aria-hidden />
-                    </ToolButton>
-                    <ToolButton
-                        label={restore ? 'Restore rows' : 'Delete rows'}
-                        title={restore ? 'Take back the delete' : 'Delete the selected rows, staged until you save'}
-                        onClick={onDelete}
-                        disabled={!onDelete}
+    const exportItems = formats.map((f) => (
+        <MenubarItem key={f.id} onSelect={() => void exportAs(f)}>
+            {f.label}
+        </MenubarItem>
+    ));
+    const picked = !!rowsPicked && !!(onDelete || onDuplicate);
+    const remove = onDelete && {
+        key: 'delete',
+        label: restore ? 'Restore' : 'Delete',
+        name: restore ? 'Restore rows' : 'Delete rows',
+        title: restore ? 'Take back the delete' : 'Delete the selected rows, staged until you save',
+        run: onDelete,
+    };
+    const duplicate = onDuplicate && {
+        key: 'duplicate',
+        label: 'Duplicate',
+        name: 'Duplicate rows',
+        title: 'Add copies of the selected rows',
+        run: onDuplicate,
+    };
+    const insert = onInsert && { key: 'insert', label: 'Add row', name: 'Add row', title: 'Add a row, staged until you save', run: onInsert };
+    const exportAction = formats.length
+        ? { key: 'export', label: 'Export', name: 'Export data', title: `Save ${scope} to a file`, run: undefined }
+        : undefined;
+    // What may stand in the row, most wanted first; the rest of it, then what never does, goes to More
+    const wanted = (picked ? [remove, duplicate] : [insert, exportAction]).filter((a) => !!a);
+    let left = room - (refresh ? 30 : 0) - 30;
+    const inline = wanted.filter((a) => (left -= widthOf(a.label) + 2) >= 0);
+    const more = [remove, duplicate, insert].filter((a) => !!a && !inline.includes(a));
+    const exportInMore = !!exportAction && !inline.includes(exportAction);
+
+    return createPortal(
+        <div role="toolbar" aria-label="Rows" className="flex items-center gap-0.5">
+            {inline.map((a) =>
+                a.key === 'export' ? (
+                    <Menu
+                        key={a.key}
+                        trigger={
+                            <ToolButton aria-label={a.name} title={a.title}>
+                                {a.label}
+                            </ToolButton>
+                        }
                     >
-                        {restore ? <Undo2 className="size-4" aria-hidden /> : <Minus className="size-4" aria-hidden />}
+                        <MenubarLabel className="text-xs font-normal text-fg3">Export {scope}</MenubarLabel>
+                        {exportItems}
+                    </Menu>
+                ) : (
+                    <ToolButton key={a.key} aria-label={a.name} title={a.title} onClick={a.run}>
+                        {a.label}
                     </ToolButton>
-                    <ToolButton label="Duplicate rows" title="Add copies of the selected rows" onClick={onDuplicate} disabled={!onDuplicate}>
-                        <Copy className="size-3.5" aria-hidden />
-                    </ToolButton>
-                    {onAddColumn && (
-                        <ToolButton label="Add column" title="Add a column to the table, staged until you apply it" onClick={onAddColumn}>
-                            <Columns3 className="size-4" aria-hidden />
-                        </ToolButton>
-                    )}
-                    <span className="mx-1 h-4 w-px flex-none bg-border-soft" aria-hidden />
-                </>
+                ),
             )}
             {refresh && (
-                <ToolButton
-                    label="Refresh"
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Refresh"
                     title={refresh.blocked ?? 'Run it again'}
                     onClick={refresh.run}
                     disabled={refresh.busy || !!refresh.blocked}
                 >
-                    <RefreshCw className={cn('size-3.5', refresh.busy && 'animate-spin')} aria-hidden />
-                </ToolButton>
+                    <RefreshIcon className={cn(refresh.busy && 'animate-spin')} aria-hidden />
+                </Button>
             )}
-            <Popover open={exportOpen} onOpenChange={setExportOpen}>
-                <PopoverTrigger asChild>
-                    <ToolButton label="Export data" title={`Save ${scope} to a file`}>
-                        <Download className="size-3.5" aria-hidden />
-                    </ToolButton>
-                </PopoverTrigger>
-                <PopoverContent side="top" align="start" className="w-44 p-1">
-                    <p className="px-2 py-1 text-xs text-fg3">Export {scope}</p>
-                    {formats.map((f) => (
-                        <button
-                            key={f.id}
-                            type="button"
-                            onClick={() => void exportAs(f)}
-                            className="flex h-8 w-full items-center rounded-[5px] px-2 text-left text-[14px] outline-none hover:bg-primary-soft focus-visible:bg-primary-soft"
-                        >
-                            {f.label}
-                        </button>
-                    ))}
-                </PopoverContent>
-            </Popover>
-            {limit && (
-                <div className="ml-auto flex items-center gap-1.5 text-xs text-fg3">
-                    <span id={limitLabel}>Rows</span>
-                    <Select value={String(limit.value)} onValueChange={(v) => limit.onChange(Number(v))}>
-                        <SelectTrigger size="sm" aria-labelledby={limitLabel} className="h-6 w-24 text-xs">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent position="popper" align="end">
-                            {limit.options.map((o) => (
-                                <SelectItem key={o.value} value={String(o.value)}>
-                                    {o.label}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                </div>
+            {(more.length > 0 || exportInMore || onAddColumn || limit || views) && (
+                <Menu
+                    trigger={
+                        <Button type="button" variant="ghost" size="icon" data-more aria-label="More" title="More">
+                            <MoreIcon aria-hidden />
+                        </Button>
+                    }
+                >
+                    {more.map(
+                        (a) =>
+                            a && (
+                                <MenubarItem key={a.key} onSelect={a.run}>
+                                    {a.name}
+                                </MenubarItem>
+                            ),
+                    )}
+                    {exportInMore && (
+                        <MenubarSub>
+                            <MenubarSubTrigger>Export {scope}</MenubarSubTrigger>
+                            <MenubarSubContent>{exportItems}</MenubarSubContent>
+                        </MenubarSub>
+                    )}
+                    {onAddColumn && <MenubarItem onSelect={onAddColumn}>Add column…</MenubarItem>}
+                    {limit && (
+                        <MenubarSub>
+                            <MenubarSubTrigger>Rows to load</MenubarSubTrigger>
+                            <MenubarSubContent>
+                                <MenubarRadioGroup value={String(limit.value)} onValueChange={(v) => limit.onChange(Number(v))}>
+                                    {limit.options.map((o) => (
+                                        <MenubarRadioItem key={o.value} value={String(o.value)}>
+                                            {o.label}
+                                        </MenubarRadioItem>
+                                    ))}
+                                </MenubarRadioGroup>
+                            </MenubarSubContent>
+                        </MenubarSub>
+                    )}
+                    {views && (
+                        <>
+                            <MenubarSeparator />
+                            {views}
+                        </>
+                    )}
+                </Menu>
             )}
-        </div>
+        </div>,
+        el,
     );
 }

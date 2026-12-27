@@ -1,16 +1,19 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { TableDetails } from '@/bindings';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Field } from '@/components/ui/field';
+import { Group, GroupCheck, GroupRow } from '@/components/ui/group';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { useFieldChecks } from '@/lib/use-field-checks';
+import { useReturnFocus } from '@/lib/use-return-focus';
 import { schemasOf } from '@/components/shell/Explorer';
-import { columnTypes, foreignKeyName, indexName, keyType, type NewColumn } from '@/lib/schema-ddl';
+import { columnTypes, isListed } from '@/lib/column-types';
+import { foreignKeyName, indexName, keyType, type NewColumn } from '@/lib/schema-ddl';
 import type { Target } from '@/lib/schema-graph';
 import { detailsOf } from '@/lib/table-details';
+import { TypeInput } from './TypeInput';
 import { useConnections, type Connection } from '@/stores/connections';
 import { useSchemaEdit, type Edit } from '@/stores/schema-edit';
 import { useUi } from '@/stores/ui';
@@ -39,9 +42,10 @@ export function SchemaEditDialog() {
     const dialog = useSchemaEdit((s) => s.dialog);
     const closeEdit = useSchemaEdit((s) => s.closeEdit);
     const connection = useConnections((s) => s.connections.find((c) => c.id === dialog?.target.connectionId));
+    const returnFocus = useReturnFocus();
     return (
         <Dialog open={dialog !== null} onOpenChange={(open) => !open && closeEdit()}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="flex max-h-[calc(100%-2rem)] flex-col sm:max-w-md" {...returnFocus}>
                 {dialog && connection && (
                     <EditForm key={JSON.stringify(dialog)} target={dialog.target} edit={dialog.edit} reveal={dialog.reveal} c={connection} />
                 )}
@@ -75,11 +79,14 @@ function EditForm({ target, edit, reveal, c }: { target: Target; edit: Edit; rev
     const table = edit.kind === 'createTable' ? null : edit.table;
     const details = useDetails(target, table);
     const columns = details?.columns.map((x) => x.name) ?? [];
+    // Also the ones this table has that aren't in the usual list, such as the database's own enums
+    const ownTypes = [...new Set(details?.columns.map((x) => x.typeName))].filter((t) => !isListed(columnTypes[engine], t));
+    const types = [...columnTypes[engine], ...ownTypes.map((name) => ({ name, hint: '', group: 'Used in this table' }))];
 
     // What the name is now, when renaming: keeping it isn't a clash with itself
     const current = edit.kind === 'renameTable' ? edit.table : edit.kind === 'renameColumn' ? edit.column : '';
     const [name, setName] = useState(current);
-    const [column, setColumn] = useState<NewColumn>(() => blankColumn(columnTypes[engine][0]));
+    const [column, setColumn] = useState<NewColumn>(() => blankColumn(columnTypes[engine][0].name));
     const [keyName, setKeyName] = useState('id');
     const [indexColumns, setIndexColumns] = useState<string[]>(edit.kind === 'addIndex' && edit.column ? [edit.column] : []);
     const [unique, setUnique] = useState(false);
@@ -99,16 +106,26 @@ function EditForm({ target, edit, reveal, c }: { target: Target; edit: Edit; rev
     const clash = taken.some((n) => n.toLowerCase() === trimmed.toLowerCase() && n !== current);
     const needsName = ['createTable', 'renameTable', 'addColumn', 'renameColumn'].includes(edit.kind);
     const derivedIndex = table ? indexName(table, indexColumns, unique) : '';
-    const invalid =
-        (needsName && (!trimmed || clash || trimmed === current)) ||
-        (edit.kind === 'addColumn' && !column.type.trim()) ||
-        (edit.kind === 'createTable' && !keyName.trim()) ||
-        (edit.kind === 'addIndex' && !indexColumns.length) ||
-        (edit.kind === 'addRelation' && (!fkColumn || !refTable || !refColumn));
+    const checks = useFieldChecks<'name' | 'key' | 'type' | 'columns' | 'from' | 'table' | 'ref'>({
+        name:
+            needsName &&
+            (!trimmed
+                ? 'Enter a name.'
+                : clash
+                  ? 'That name is already used here. Choose another.'
+                  : trimmed === current && 'That’s the current name. Type a different one.'),
+        key: edit.kind === 'createTable' && !keyName.trim() && 'Enter a name for the key column, such as id.',
+        type: edit.kind === 'addColumn' && !column.type.trim() && 'Enter a type, such as text.',
+        columns: edit.kind === 'addIndex' && !indexColumns.length && 'Tick at least one column.',
+        from: edit.kind === 'addRelation' && !fkColumn && 'Choose the column that holds the link.',
+        table: edit.kind === 'addRelation' && !refTable && 'Choose the table it points at.',
+        ref: edit.kind === 'addRelation' && !!refTable && !refColumn && 'Choose the column it points at.',
+    });
+    const form = useRef<HTMLFormElement>(null);
 
     function submit(e: FormEvent) {
         e.preventDefault();
-        if (invalid) return;
+        if (!checks.check(form.current)) return;
         switch (edit.kind) {
             case 'createTable': {
                 const key: NewColumn = { name: keyName.trim(), type: keyType[engine], nullable: false, default: '', primary: true };
@@ -143,166 +160,173 @@ function EditForm({ target, edit, reveal, c }: { target: Target; edit: Edit; rev
     }
 
     return (
-        <form onSubmit={submit} className="contents">
+        <form ref={form} noValidate onSubmit={submit} className="contents">
             <DialogHeader>
                 <DialogTitle>{titleOf(edit)}</DialogTitle>
                 <DialogDescription>Nothing changes in the database until you review and apply it.</DialogDescription>
             </DialogHeader>
-            <div className="flex flex-col gap-3">
-                {needsName && (
-                    <Field id={`${id}-name`} label={edit.kind === 'createTable' || edit.kind === 'renameTable' ? 'Table name' : 'Column name'}>
-                        <Input
-                            id={`${id}-name`}
-                            value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            autoFocus
-                            spellCheck={false}
-                            autoComplete="off"
-                            aria-invalid={clash}
-                        />
-                        {clash && <p className="text-xs text-danger">That name is already used here</p>}
-                    </Field>
-                )}
-                {edit.kind === 'createTable' && (
-                    <Field id={`${id}-key`} label="Primary key column" hint="Numbers itself. Add the other columns after the table is made.">
-                        <Input id={`${id}-key`} value={keyName} onChange={(e) => setKeyName(e.target.value)} spellCheck={false} autoComplete="off" />
-                    </Field>
-                )}
-                {edit.kind === 'addColumn' && (
-                    <>
-                        <Field id={`${id}-type`} label="Type">
-                            <Input
-                                id={`${id}-type`}
-                                value={column.type}
-                                onChange={(e) => setColumn({ ...column, type: e.target.value })}
-                                list={`${id}-types`}
-                                spellCheck={false}
-                                autoComplete="off"
-                                className="font-mono"
-                            />
-                            <datalist id={`${id}-types`}>
-                                {columnTypes[engine].map((t) => (
-                                    <option key={t} value={t} />
-                                ))}
-                            </datalist>
-                        </Field>
-                        <Field id={`${id}-default`} label="Default" hint="A SQL expression, written as the database reads it: 0, 'new', now()">
-                            <Input
-                                id={`${id}-default`}
-                                value={column.default}
-                                onChange={(e) => setColumn({ ...column, default: e.target.value })}
-                                placeholder="None"
-                                spellCheck={false}
-                                autoComplete="off"
-                                className="font-mono"
-                            />
-                        </Field>
-                        <div className="flex items-center justify-between gap-3">
-                            <Label htmlFor={`${id}-null`}>Allows NULL</Label>
-                            <Switch id={`${id}-null`} checked={column.nullable} onCheckedChange={(nullable) => setColumn({ ...column, nullable })} />
-                        </div>
-                    </>
-                )}
+            <div className="-m-1 flex min-h-0 flex-col gap-3 overflow-y-auto p-1">
                 {edit.kind === 'addIndex' && (
                     <>
-                        <fieldset className="flex flex-col gap-1.5">
-                            <legend className="mb-1.5 text-sm font-medium">Columns, in order</legend>
-                            <div className="flex max-h-44 flex-col gap-0.5 overflow-auto rounded-md border p-1">
-                                {columns.map((col) => {
-                                    const at = indexColumns.indexOf(col);
-                                    return (
-                                        <label key={col} className="flex h-7 items-center gap-2 rounded px-2 text-[14px] hover:bg-hover">
-                                            <input
-                                                type="checkbox"
-                                                checked={at >= 0}
-                                                onChange={(e) =>
-                                                    setIndexColumns(e.target.checked ? [...indexColumns, col] : indexColumns.filter((x) => x !== col))
-                                                }
-                                            />
-                                            <span className="min-w-0 flex-1 truncate">{col}</span>
-                                            {at >= 0 && <span className="text-xs text-fg3">{at + 1}</span>}
-                                        </label>
-                                    );
-                                })}
-                            </div>
-                        </fieldset>
-                        <Field id={`${id}-name`} label="Index name">
+                        <Group heading="Columns, in order" className="max-h-44 overflow-auto">
+                            {columns.map((col, i) => {
+                                const at = indexColumns.indexOf(col);
+                                return (
+                                    <GroupCheck
+                                        key={col}
+                                        data-check={i === 0 ? 'columns' : undefined}
+                                        aria-describedby={checks.errorOf('columns') && `${id}-columns-error`}
+                                        checked={at >= 0}
+                                        onCheckedChange={(on) => setIndexColumns(on ? [...indexColumns, col] : indexColumns.filter((x) => x !== col))}
+                                        trailing={at >= 0 ? at + 1 : undefined}
+                                    >
+                                        {col}
+                                    </GroupCheck>
+                                );
+                            })}
+                        </Group>
+                        {checks.errorOf('columns') && (
+                            <p id={`${id}-columns-error`} role="alert" className="-mt-2 px-3 text-xs text-danger">
+                                {checks.errorOf('columns')}
+                            </p>
+                        )}
+                    </>
+                )}
+                <Group>
+                    {needsName && (
+                        <GroupRow
+                            id={`${id}-name`}
+                            label={edit.kind === 'createTable' || edit.kind === 'renameTable' ? 'Table name' : 'Column name'}
+                            // A clash shows as it's typed
+                            error={checks.errorOf('name') ?? (clash && 'That name is already used here. Choose another.')}
+                        >
                             <Input
-                                id={`${id}-name`}
+                                {...checks.field('name')}
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
-                                placeholder={derivedIndex}
                                 spellCheck={false}
                                 autoComplete="off"
-                                className="font-mono"
                             />
-                        </Field>
-                        <div className="flex items-center justify-between gap-3">
-                            <Label htmlFor={`${id}-unique`}>Unique</Label>
-                            <Switch id={`${id}-unique`} checked={unique} onCheckedChange={setUnique} />
-                        </div>
-                    </>
-                )}
-                {edit.kind === 'addRelation' && (
-                    <>
-                        <Field id={`${id}-from`} label={`Column in ${edit.table}`}>
-                            <Select value={fkColumn} onValueChange={setFkColumn}>
-                                <SelectTrigger id={`${id}-from`} className="w-full">
-                                    <SelectValue placeholder="Choose a column" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {columns.map((col) => (
-                                        <SelectItem key={col} value={col}>
-                                            {col}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </Field>
-                        <Field id={`${id}-table`} label="Points at table">
-                            <Select
-                                value={refTable}
-                                onValueChange={(t) => {
-                                    setRefTable(t);
-                                    setRefColumn('');
-                                }}
-                            >
-                                <SelectTrigger id={`${id}-table`} className="w-full">
-                                    <SelectValue placeholder="Choose a table" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {tableNames.map((t) => (
-                                        <SelectItem key={t} value={t}>
-                                            {t}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </Field>
-                        <Field id={`${id}-ref`} label="and its column">
-                            <Select value={refColumn} onValueChange={setRefColumn} disabled={!refDetails}>
-                                <SelectTrigger id={`${id}-ref`} className="w-full">
-                                    <SelectValue placeholder="Choose a column" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {refDetails?.columns.map((x) => (
-                                        <SelectItem key={x.name} value={x.name}>
-                                            {x.name} · {x.typeName}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </Field>
-                    </>
-                )}
+                        </GroupRow>
+                    )}
+                    {edit.kind === 'createTable' && (
+                        <GroupRow
+                            id={`${id}-key`}
+                            label="Primary key column"
+                            hint="Numbers itself. Add the other columns after the table is made."
+                            error={checks.errorOf('key')}
+                        >
+                            <Input
+                                {...checks.field('key')}
+                                value={keyName}
+                                onChange={(e) => setKeyName(e.target.value)}
+                                spellCheck={false}
+                                autoComplete="off"
+                            />
+                        </GroupRow>
+                    )}
+                    {edit.kind === 'addColumn' && (
+                        <>
+                            <GroupRow id={`${id}-type`} label="Type" error={checks.errorOf('type')}>
+                                <TypeInput
+                                    {...checks.field('type')}
+                                    value={column.type}
+                                    onValueChange={(type) => setColumn({ ...column, type })}
+                                    types={types}
+                                    className="font-mono"
+                                />
+                            </GroupRow>
+                            <GroupRow id={`${id}-default`} label="Default" hint="A SQL expression, written as the database reads it: 0, 'new', now()">
+                                <Input
+                                    value={column.default}
+                                    onChange={(e) => setColumn({ ...column, default: e.target.value })}
+                                    placeholder="None"
+                                    spellCheck={false}
+                                    autoComplete="off"
+                                    className="font-mono"
+                                />
+                            </GroupRow>
+                            <GroupRow wide id={`${id}-null`} label="Allows NULL">
+                                <Switch checked={column.nullable} onCheckedChange={(nullable) => setColumn({ ...column, nullable })} />
+                            </GroupRow>
+                        </>
+                    )}
+                    {edit.kind === 'addIndex' && (
+                        <>
+                            <GroupRow id={`${id}-name`} label="Index name">
+                                <Input
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    placeholder={derivedIndex}
+                                    spellCheck={false}
+                                    autoComplete="off"
+                                    className="font-mono"
+                                />
+                            </GroupRow>
+                            <GroupRow wide id={`${id}-unique`} label="Unique">
+                                <Switch checked={unique} onCheckedChange={setUnique} />
+                            </GroupRow>
+                        </>
+                    )}
+                    {edit.kind === 'addRelation' && (
+                        <>
+                            <GroupRow id={`${id}-from`} label={`Column in ${edit.table}`} error={checks.errorOf('from')}>
+                                <Select value={fkColumn} onValueChange={setFkColumn}>
+                                    <SelectTrigger data-check="from">
+                                        <SelectValue placeholder="Choose a column" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {columns.map((col) => (
+                                            <SelectItem key={col} value={col}>
+                                                {col}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </GroupRow>
+                            <GroupRow id={`${id}-table`} label="Points at table" error={checks.errorOf('table')}>
+                                <Select
+                                    value={refTable}
+                                    onValueChange={(t) => {
+                                        setRefTable(t);
+                                        setRefColumn('');
+                                    }}
+                                >
+                                    <SelectTrigger data-check="table">
+                                        <SelectValue placeholder="Choose a table" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {tableNames.map((t) => (
+                                            <SelectItem key={t} value={t}>
+                                                {t}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </GroupRow>
+                            <GroupRow id={`${id}-ref`} label="and its column" error={checks.errorOf('ref')}>
+                                <Select value={refColumn} onValueChange={setRefColumn} disabled={!refDetails}>
+                                    <SelectTrigger data-check="ref">
+                                        <SelectValue placeholder="Choose a column" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {refDetails?.columns.map((x) => (
+                                            <SelectItem key={x.name} value={x.name}>
+                                                {x.name} · {x.typeName}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </GroupRow>
+                        </>
+                    )}
+                </Group>
             </div>
-            <DialogFooter>
+            <DialogFooter className="flex-none" {...checks.footer}>
                 <Button type="button" variant="ghost" onClick={closeEdit}>
                     Cancel
                 </Button>
-                <Button type="submit" disabled={invalid}>
-                    Stage change
-                </Button>
+                <Button type="submit">Stage change</Button>
             </DialogFooter>
         </form>
     );

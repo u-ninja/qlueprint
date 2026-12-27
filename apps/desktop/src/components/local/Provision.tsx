@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Circle, Minus, X } from 'lucide-react';
+import { CheckIcon, PendingIcon, ProblemIcon, RemoveIcon } from '@/lib/icons';
 import { commands, events, type LocalCreated, type LocalRequest, type Stage, type StageState } from '@/bindings';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/loading';
@@ -16,12 +16,12 @@ type StageView = { state: StageState; message: string | null };
 const MAX_OUTPUT = 200;
 
 function StageIcon({ state }: { state: StageState | undefined }) {
-    const icon = 'size-3.5 flex-none';
+    const icon = 'size-4 flex-none';
     if (state === 'running' || state === 'output') return <Spinner className={cn(icon, 'text-primary-text')} />;
-    if (state === 'done') return <Check className={cn(icon, 'text-success')} aria-hidden />;
-    if (state === 'skipped') return <Minus className={cn(icon, 'text-fg3')} aria-hidden />;
-    if (state === 'failed') return <X className={cn(icon, 'text-danger')} aria-hidden />;
-    return <Circle className={cn(icon, 'text-fg4')} aria-hidden />;
+    if (state === 'done') return <CheckIcon className={cn(icon, 'text-success')} aria-hidden />;
+    if (state === 'skipped') return <RemoveIcon className={cn(icon, 'text-fg3')} aria-hidden />;
+    if (state === 'failed') return <ProblemIcon className={cn(icon, 'text-danger')} aria-hidden />;
+    return <PendingIcon className={cn(icon, 'text-fg4')} aria-hidden />;
 }
 
 const stateText: Record<StageState, string> = { running: 'in progress', output: 'in progress', done: 'done', skipped: 'skipped', failed: 'failed' };
@@ -44,13 +44,14 @@ function Ready({ created, onSample }: { created: LocalCreated; onSample: (next: 
     const { instance, connection, sampleError, starterSql } = created;
 
     async function open() {
+        await openConnection(connection);
         if (starterSql) {
             const query = useQuery.getState();
-            // A draft the user wrote stays put: the starter script gets a tab of its own
+            // A draft the user wrote stays put: the starter script gets a tab of its own, which opens on
+            // the connection now shown
             if (currentQuery(query) === NO_QUERY || currentQuery(query).sql.trim() !== '') query.newQuery();
             useQuery.getState().setSql(starterSql);
         }
-        await openConnection(connection);
         setCreateOpen(false);
     }
 
@@ -75,7 +76,7 @@ function Ready({ created, onSample }: { created: LocalCreated; onSample: (next: 
         ) : (
             <span className="flex flex-col items-start gap-1.5">
                 <span className="text-danger">{retryError || sampleError}</span>
-                <Button variant="outline" size="xs" onClick={() => void retrySample()} disabled={retrying}>
+                <Button variant="ghost" onClick={() => void retrySample()} disabled={retrying}>
                     {retrying ? 'Retrying…' : 'Retry sample data'}
                 </Button>
             </span>
@@ -87,7 +88,7 @@ function Ready({ created, onSample }: { created: LocalCreated; onSample: (next: 
             description="The database is running and its connection is saved. The password is in your system’s credential store."
             footer={
                 <>
-                    <Button variant="outline" onClick={() => void navigator.clipboard.writeText(details(created)).then(() => setCopied(true))}>
+                    <Button variant="ghost" onClick={() => void navigator.clipboard.writeText(details(created)).then(() => setCopied(true))}>
                         {copied ? 'Copied' : 'Copy connection details'}
                     </Button>
                     <Button className="ml-auto" onClick={() => void open()}>
@@ -162,7 +163,7 @@ export function Provision({ request, onBusy, onBack }: { request: LocalRequest; 
             footer={
                 running ? (
                     <Button
-                        variant="outline"
+                        variant="ghost"
                         className="ml-auto"
                         disabled={!cancellable || cancelling}
                         title={cancellable ? undefined : 'Too far along to stop safely'}
@@ -174,7 +175,7 @@ export function Provision({ request, onBusy, onBack }: { request: LocalRequest; 
                         {cancelling ? 'Cancelling…' : 'Cancel'}
                     </Button>
                 ) : (
-                    <Button variant="outline" className="ml-auto" onClick={onBack}>
+                    <Button variant="ghost" className="ml-auto" onClick={onBack}>
                         Back to configure
                     </Button>
                 )
@@ -198,12 +199,10 @@ export function Provision({ request, onBusy, onBack }: { request: LocalRequest; 
                 })}
             </ol>
             {output.length > 0 && running && (
-                <pre className={cn(mono, 'mt-3 max-h-32 overflow-auto rounded-md border border-border-soft bg-editor px-3 py-2 text-fg2')}>
-                    {output.slice(-8).join('\n')}
-                </pre>
+                <pre className={cn(mono, 'panel-fill mt-3 max-h-32 overflow-auto px-3 py-2 text-fg2')}>{output.slice(-8).join('\n')}</pre>
             )}
             {error && (
-                <p role="alert" className="mt-4 rounded-lg border border-border-soft bg-surface p-3 whitespace-pre-wrap text-danger select-text">
+                <p role="alert" className="mt-4 rounded-lg bg-danger-soft p-3 whitespace-pre-wrap text-danger select-text">
                     {error}
                 </p>
             )}

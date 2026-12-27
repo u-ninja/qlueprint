@@ -1,5 +1,4 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { FolderOpen } from 'lucide-react';
 import { appDataDir, join } from '@tauri-apps/api/path';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
@@ -7,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { SearchSelect } from '@/components/ui/search-select';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { SettingRow, SwitchRow } from '@/components/ui/setting-row';
+import { GroupRow } from '@/components/ui/group';
+import { Switch } from '@/components/ui/switch';
 import { hasKeys, menus, motions, themes } from '@/components/shell/menu';
 import { checkForUpdates, useUpdates } from '@/stores/updates';
 import { useUi } from '@/stores/ui';
@@ -23,8 +23,8 @@ export const settingsSections = [
     { id: 'appearance', title: 'Appearance' },
     { id: 'background', title: 'Background' },
     { id: 'updates', title: 'Updates' },
-    { id: 'shortcuts', title: 'Keyboard shortcuts' },
     { id: 'data', title: 'Data & privacy' },
+    { id: 'shortcuts', title: 'Keyboard shortcuts' },
 ] as const;
 type SectionId = (typeof settingsSections)[number]['id'];
 const anchor = (id: string) => `settings-${id}`;
@@ -38,14 +38,16 @@ const historyRetentionOptions = [
     { value: 'never', label: 'Never' },
 ];
 
-function Section({ id, children }: { id: SectionId; children: ReactNode }) {
+/** A tile of the page: one panel with its heading inside. In a column of tiles the last one fills what's left */
+function Section({ id, note, children }: { id: SectionId; note?: string; children: ReactNode }) {
     const heading = useId();
     return (
-        <section id={anchor(id)} aria-labelledby={heading} className="scroll-mt-4 border-b border-border-soft py-6 last:border-b-0">
-            <h2 id={heading} className="mb-4 text-[14px] font-medium">
+        <section id={anchor(id)} aria-labelledby={heading} data-slot="group" className="min-w-0 scroll-mt-4 rounded-xl pb-1 last:grow">
+            <h2 id={heading} className="px-3 pt-2.5 pb-1 text-sm font-semibold">
                 {settingsSections.find((s) => s.id === id)?.title}
             </h2>
-            <div className="flex flex-col gap-4">{children}</div>
+            {note && <p className="px-3 pb-2 text-xs text-fg3">{note}</p>}
+            {children}
         </section>
     );
 }
@@ -66,9 +68,9 @@ function SelectRow<T extends string>({
     onChange: (value: T) => void;
 }) {
     return (
-        <SettingRow label={label} description={description} htmlFor={id}>
+        <GroupRow wide label={label} hint={description} id={id}>
             <Select value={value} onValueChange={(v) => onChange(v as T)}>
-                <SelectTrigger id={id} size="sm" className="w-40 flex-none">
+                <SelectTrigger id={id} className="max-w-60 flex-none">
                     <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper">
@@ -79,7 +81,7 @@ function SelectRow<T extends string>({
                     ))}
                 </SelectContent>
             </Select>
-        </SettingRow>
+        </GroupRow>
     );
 }
 
@@ -118,9 +120,10 @@ function FontRow({ slot, label, description, installed, onOpen }: (typeof fontRo
         fonts.forEach((f) => void f.load());
     };
     return (
-        <SettingRow
+        <GroupRow
+            wide
             label={label}
-            description={
+            hint={
                 <>
                     {description}
                     {missing && (
@@ -130,7 +133,7 @@ function FontRow({ slot, label, description, installed, onOpen }: (typeof fontRo
                     )}
                 </>
             }
-            htmlFor={field}
+            id={field}
         >
             <SearchSelect
                 id={field}
@@ -143,19 +146,20 @@ function FontRow({ slot, label, description, installed, onOpen }: (typeof fontRo
                 status={
                     installed === 'loading' ? 'Reading the fonts on this computer…' : installed && 'error' in installed ? installed.error : undefined
                 }
-                className="w-60 flex-none"
+                className="max-w-60 flex-none"
                 contentClassName="w-72"
             />
-        </SettingRow>
+        </GroupRow>
     );
 }
 
 /** A file the app keeps, with a button that shows it in Finder / Explorer */
 function PathRow({ label, description, path }: { label: string; description: string; path: string | null }) {
     return (
-        <SettingRow
+        <GroupRow
+            wide
             label={label}
-            description={
+            hint={
                 <>
                     {description}
                     <code className="mt-0.5 block truncate font-mono text-xs text-fg4" title={path ?? undefined}>
@@ -164,17 +168,17 @@ function PathRow({ label, description, path }: { label: string; description: str
                 </>
             }
         >
-            <Button variant="outline" size="sm" disabled={!path} onClick={() => path && void revealItemInDir(path)} className="flex-none">
-                <FolderOpen aria-hidden />
+            <Button variant="ghost" disabled={!path} onClick={() => path && void revealItemInDir(path)} className="flex-none">
                 Show
             </Button>
-        </SettingRow>
+        </GroupRow>
     );
 }
 
 export function SettingsPage() {
     const theme = useUi((s) => s.theme);
     const motion = useUi((s) => s.motion);
+    const strongOutlines = useUi((s) => s.strongOutlines);
     const checkUpdates = useUi((s) => s.checkUpdates);
     const section = useUi((s) => s.settingsSection);
     const checking = useUpdates((s) => s.checking);
@@ -207,109 +211,118 @@ export function SettingsPage() {
         (on ? enable() : disable()).catch(() => setAtLogin(!on));
     };
 
-    const { setTheme, setMotion, setCheckUpdates } = useUi.getState();
+    const { setTheme, setStrongOutlines, setMotion, setCheckUpdates } = useUi.getState();
     return (
         <main aria-label="Settings" className="h-full min-w-0 overflow-y-auto bg-editor">
-            <div className="max-w-3xl px-8 pt-2 pb-8">
-                <Section id="appearance">
-                    <SelectRow
-                        id="settings-theme"
-                        label="Theme"
-                        description="Match system follows your OS light or dark mode."
-                        value={theme}
-                        options={themes}
-                        onChange={setTheme}
-                    />
-                    <SelectRow
-                        id="settings-motion"
-                        label="Motion"
-                        description="How panels, tabs and menus move. Reduced turns animation off."
-                        value={motion}
-                        options={motions}
-                        onChange={setMotion}
-                    />
-                    <FontRows />
-                </Section>
-
-                <Section id="background">
-                    <SwitchRow
-                        id="settings-start-at-login"
-                        label="Start at login"
-                        description="Opens QluePrint hidden in the tray when you sign in."
-                        checked={atLogin ?? false}
-                        disabled={!isTauri || atLogin === null}
-                        onCheckedChange={toggleLogin}
-                    />
-                </Section>
-
-                <Section id="updates">
-                    <SettingRow
-                        label={`QluePrint ${version}`}
-                        description="New releases come from GitHub and are checked against the app’s signing key."
-                    >
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!isTauri || checking}
-                            onClick={() => void checkForUpdates(true)}
-                            className="flex-none"
-                        >
-                            {checking ? 'Checking…' : 'Check now'}
-                        </Button>
-                    </SettingRow>
-                    <SwitchRow
-                        id="settings-check-updates"
-                        label="Check for updates on launch"
-                        description="When a new release is out, QluePrint asks whether to install it."
-                        checked={checkUpdates}
-                        onCheckedChange={setCheckUpdates}
-                    />
-                </Section>
-
-                <Section id="shortcuts">
-                    <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
-                        {shortcuts.map((menu) => (
-                            <div key={menu.label}>
-                                <h3 className="mb-1 text-xs text-fg3">{menu.label}</h3>
-                                <dl className="divide-y divide-border-soft">
-                                    {menu.items.map((item) => (
-                                        <div key={item.id} className="flex items-center justify-between gap-3 py-1.5">
-                                            <dt className="truncate">{item.label.replace(/…$/, '')}</dt>
-                                            <dd className="flex-none">
-                                                <Kbd>{shortcutLabel(item.keys)}</Kbd>
-                                            </dd>
-                                        </div>
-                                    ))}
-                                </dl>
-                            </div>
-                        ))}
+            {/* Tiles that fill the width from the top: one column, then two with the shortcuts under them, then all
+                three side by side. Sized by the page itself, since the sidebar can be hidden or dragged wider */}
+            <div className="@container p-5">
+                <div className="grid gap-3 @3xl:grid-cols-2 @min-[80rem]:grid-cols-[1fr_1fr_1.15fr]">
+                    <div className="flex min-w-0 flex-col gap-3">
+                        <Section id="appearance">
+                            <SelectRow
+                                id="settings-theme"
+                                label="Theme"
+                                description="Match system follows your OS light or dark mode."
+                                value={theme}
+                                options={themes}
+                                onChange={setTheme}
+                            />
+                            <SelectRow
+                                id="settings-motion"
+                                label="Motion"
+                                description="How panels, tabs and menus move. Reduced turns animation off."
+                                value={motion}
+                                options={motions}
+                                onChange={setMotion}
+                            />
+                            <FontRows />
+                            <GroupRow wide id="settings-outlines" label="Stronger outlines" hint="Draws a clear edge around every field">
+                                <Switch checked={strongOutlines} onCheckedChange={setStrongOutlines} />
+                            </GroupRow>
+                        </Section>
+                        <Section id="background">
+                            <GroupRow
+                                wide
+                                id="settings-start-at-login"
+                                label="Start at login"
+                                hint="Opens QluePrint hidden in the tray when you sign in."
+                            >
+                                <Switch checked={atLogin ?? false} disabled={!isTauri || atLogin === null} onCheckedChange={toggleLogin} />
+                            </GroupRow>
+                        </Section>
                     </div>
-                </Section>
-
-                <Section id="data">
-                    <p className="text-fg3">
-                        Everything stays on this computer, and QluePrint sends no telemetry. Passwords and sign-ins are kept in your system’s
-                        credential store, not in these files.
-                    </p>
-                    <PathRow
-                        label="Saved connections"
-                        description="Hosts, users and options for each connection."
-                        path={paths?.connections ?? null}
-                    />
-                    <PathRow
-                        label="Audit log"
-                        description="Every connection and statement the app ran, chained by hash."
-                        path={paths?.audit ?? null}
-                    />
-                    <SelectRow
-                        id="settings-history-retention"
-                        label="Query history retention"
-                        description="Older entries are removed when they expire or when you shorten this period."
-                        value={retentionDays === null ? 'never' : String(retentionDays)}
-                        options={historyRetentionOptions}
-                        onChange={(value) => setRetentionDays(value === 'never' ? null : Number(value))}
-                    />
-                </Section>
+                    <div className="flex min-w-0 flex-col gap-3">
+                        <Section id="updates">
+                            <GroupRow
+                                wide
+                                label={`QluePrint ${version}`}
+                                hint="New releases come from GitHub and are checked against the app’s signing key."
+                            >
+                                <Button
+                                    variant="ghost"
+                                    disabled={!isTauri || checking}
+                                    onClick={() => void checkForUpdates(true)}
+                                    className="flex-none"
+                                >
+                                    {checking ? 'Checking…' : 'Check now'}
+                                </Button>
+                            </GroupRow>
+                            <GroupRow
+                                wide
+                                id="settings-check-updates"
+                                label="Check for updates on launch"
+                                hint="When a new release is out, QluePrint asks whether to install it."
+                            >
+                                <Switch checked={checkUpdates} onCheckedChange={setCheckUpdates} />
+                            </GroupRow>
+                        </Section>
+                        <Section
+                            id="data"
+                            note="Everything stays on this computer, and QluePrint sends no telemetry. Passwords and sign-ins are kept in your system’s credential store, not in these files."
+                        >
+                            <PathRow
+                                label="Saved connections"
+                                description="Hosts, users and options for each connection."
+                                path={paths?.connections ?? null}
+                            />
+                            <PathRow
+                                label="Audit log"
+                                description="Every connection and statement the app ran, chained by hash."
+                                path={paths?.audit ?? null}
+                            />
+                            <SelectRow
+                                id="settings-history-retention"
+                                label="Query history retention"
+                                description="Older entries are removed when they expire or when you shorten this period."
+                                value={retentionDays === null ? 'never' : String(retentionDays)}
+                                options={historyRetentionOptions}
+                                onChange={(value) => setRetentionDays(value === 'never' ? null : Number(value))}
+                            />
+                        </Section>
+                    </div>
+                    <div className="flex min-w-0 flex-col @3xl:col-span-2 @min-[80rem]:col-span-1">
+                        <Section id="shortcuts">
+                            <div className="columns-[14rem] gap-6 px-3">
+                                {shortcuts.map((menu) => (
+                                    <div key={menu.label} className="break-inside-avoid pb-3">
+                                        <h3 className="pt-1 text-xs text-fg3">{menu.label}</h3>
+                                        <dl className="divide-y divide-line">
+                                            {menu.items.map((item) => (
+                                                <div key={item.id} className="flex min-h-8 items-center justify-between gap-3">
+                                                    <dt className="truncate">{item.label.replace(/…$/, '')}</dt>
+                                                    <dd className="flex-none">
+                                                        <Kbd>{shortcutLabel(item.keys)}</Kbd>
+                                                    </dd>
+                                                </div>
+                                            ))}
+                                        </dl>
+                                    </div>
+                                ))}
+                            </div>
+                        </Section>
+                    </div>
+                </div>
             </div>
         </main>
     );

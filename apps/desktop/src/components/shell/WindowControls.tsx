@@ -4,7 +4,7 @@ import { Copy, Minus, Square, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const buttonClass =
-    'grid h-full w-[46px] place-items-center text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:bg-hover focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
+    'grid h-full w-9 place-items-center text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:bg-hover focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
 
 /** Minimize, maximize/restore and close for Windows and Linux, where the window has no OS title bar */
 export function WindowControls() {

@@ -22,7 +22,7 @@ export function ChooseEngine({ templates, onChoose }: { templates: Template[]; o
                         <button
                             type="button"
                             onClick={() => onChoose(t.engine)}
-                            className="flex w-full items-baseline gap-3 rounded-lg border border-border-soft px-3 py-2.5 text-left transition-colors hover:border-border hover:bg-hover focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
+                            className="flex w-full items-baseline gap-3 rounded-lg px-3 py-2 text-left inset-ring-1 inset-ring-edge transition-colors hover:bg-fill focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
                         >
                             <span className="min-w-0 flex-1">
                                 <span className="block font-medium">{t.name}</span>

@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { CheckIcon, ChevronDownIcon, SearchIcon } from 'lucide-react';
+import { CheckIcon, ChooseIcon, SearchIcon } from '@/lib/icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { selectTriggerClass } from '@/components/ui/select';
 import { cn } from 'cn';
+import { useRowControl } from '@/lib/row-control';
 
 export type SearchSelectOption = {
     value: string;
@@ -57,8 +58,8 @@ const OptionRow = React.memo(function OptionRow({ option: o, index, listId, pick
             onMouseMove={() => onPoint(index)}
             className={cn(
                 // Rows out of view aren't drawn, so hundreds of fonts don't all load to open the list
-                'flex h-8 items-center gap-2 rounded-[5px] pr-2 pl-2.5 text-[14px] select-none [content-visibility:auto]',
-                active && 'bg-primary-soft',
+                'flex h-(--control) items-center gap-2 rounded-sm pr-2 pl-2.5 text-[14px] select-none [content-visibility:auto]',
+                active && 'bg-muted',
                 picked && 'font-medium',
             )}
         >
@@ -74,7 +75,7 @@ const OptionRow = React.memo(function OptionRow({ option: o, index, listId, pick
 type OptionsProps = Pick<OptionRowProps, 'listId' | 'onPick' | 'onPoint'> & { shown: SearchSelectOption[]; value: string; active: number };
 
 /** The rows, under their group headings. Its own component so they're only built while the list is open */
-function Options({ shown, value, active, ...row }: OptionsProps) {
+export function Options({ shown, value, active, ...row }: OptionsProps) {
     // Runs of neighbours that share a group, each option keeping its place in the whole list
     const groups: { name?: string; rows: React.ReactNode[] }[] = [];
     shown.forEach((o, i) => {
@@ -97,6 +98,13 @@ function Options({ shown, value, active, ...row }: OptionsProps) {
     );
 }
 
+/** Scrolls to option `to` of a list, or the nearest there is, and says which it was */
+export function showOption(listId: string, to: number, length: number) {
+    const i = Math.min(Math.max(to, 0), length - 1);
+    document.getElementById(`${listId}-${i}`)?.scrollIntoView({ block: 'nearest' });
+    return i;
+}
+
 /** A Select with a filter box: for lists too long to scan (every database on a server) */
 export function SearchSelect({
     value,
@@ -110,8 +118,9 @@ export function SearchSelect({
     disabled,
     className,
     contentClassName,
-    ...rest
+    ...own
 }: Props) {
+    const rest = useRowControl(own);
     const [open, setOpen] = React.useState(false);
     const [query, setQuery] = React.useState('');
     const [active, setActive] = React.useState(0);
@@ -157,9 +166,7 @@ export function SearchSelect({
     });
     const onPick = React.useCallback((o: SearchSelectOption) => latestPick.current(o), []);
     const move = (to: number) => {
-        const i = Math.min(Math.max(to, 0), shown.length - 1);
-        setActive(i);
-        document.getElementById(`${listId}-${i}`)?.scrollIntoView({ block: 'nearest' });
+        setActive(showOption(listId, to, shown.length));
     };
     const onKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === 'ArrowDown') move(active + 1);
@@ -173,14 +180,14 @@ export function SearchSelect({
 
     return (
         <Popover open={open} onOpenChange={onOpenChange}>
-            <PopoverTrigger disabled={disabled} data-slot="select-trigger" data-size="sm" className={cn(selectTriggerClass, className)} {...rest}>
+            <PopoverTrigger disabled={disabled} data-slot="select-trigger" className={cn(selectTriggerClass, className)} {...rest}>
                 {leading}
                 <span className={cn('min-w-0 flex-1 truncate text-left', !current && 'text-muted-foreground')}>{current?.label ?? placeholder}</span>
-                <ChevronDownIcon className="size-4 text-muted-foreground transition-transform duration-300 group-data-[state=open]/select-trigger:rotate-180" />
+                <ChooseIcon className="size-4 text-muted-foreground" />
             </PopoverTrigger>
             <PopoverContent align="end" className={cn('w-(--radix-popover-trigger-width) max-w-80 min-w-56 p-0', contentClassName)}>
                 <div className="flex items-center gap-2 border-b border-border-soft px-2.5">
-                    <SearchIcon className="size-3.5 flex-none text-muted-foreground" aria-hidden />
+                    <SearchIcon className="size-4 flex-none text-muted-foreground" aria-hidden />
                     <input
                         autoFocus
                         role="combobox"
@@ -197,7 +204,7 @@ export function SearchSelect({
                         onKeyDown={onKeyDown}
                         placeholder="Search…"
                         aria-label="Search"
-                        className="h-9 w-full bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
+                        className="h-(--control) w-full bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
                     />
                 </div>
                 <div ref={showPicked} id={listId} role="listbox" aria-label={heading} className="max-h-64 overflow-y-auto p-1">

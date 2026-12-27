@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useDefaultLayout } from 'react-resizable-panels';
-import { Download, RotateCw, Search, ShieldAlert, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { CheckIcon, ProblemIcon, RefreshIcon, SearchIcon, WarningIcon } from '@/lib/icons';
 import type { EventKind, ExportFormat } from '@/bindings';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,7 +30,7 @@ function SearchFilter() {
 
     return (
         <div className="relative w-52 min-w-28">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg4" aria-hidden />
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-fg4" aria-hidden />
             <Input
                 type="search"
                 value={text}
@@ -40,7 +40,7 @@ function SearchFilter() {
                 spellCheck={false}
                 name="audit-search"
                 autoComplete="off"
-                className="h-7 pl-8 text-[14px]"
+                className="pl-8"
             />
         </div>
     );
@@ -51,7 +51,7 @@ function EventFilter() {
     const setFilters = useAudit((s) => s.setFilters);
     return (
         <Select value={event ?? ALL} onValueChange={(v) => setFilters({ event: v === ALL ? null : (v as EventKind) })}>
-            <SelectTrigger size="sm" aria-label="Event type" className="w-40 min-w-24">
+            <SelectTrigger aria-label="Event type" className="w-40 min-w-24">
                 <SelectValue />
             </SelectTrigger>
             <SelectContent position="popper">
@@ -72,7 +72,7 @@ function ConnectionFilter() {
     const setFilters = useAudit((s) => s.setFilters);
     return (
         <Select value={connectionId ?? ALL} onValueChange={(v) => setFilters({ connectionId: v === ALL ? null : v })}>
-            <SelectTrigger size="sm" aria-label="Connection" className="w-44 min-w-24">
+            <SelectTrigger aria-label="Connection" className="w-44 min-w-24">
                 <SelectValue />
             </SelectTrigger>
             <SelectContent position="popper" className="max-w-80">
@@ -102,7 +102,7 @@ function IntegrityStatus() {
     if (integrity.intact)
         return (
             <span className="flex min-w-0 items-center gap-1.5 text-fg2">
-                <ShieldCheck className="size-3.5 flex-none text-success" aria-hidden />
+                <CheckIcon className="size-4 flex-none text-success" aria-hidden />
                 <span className="truncate">
                     Chain intact · <span className="text-xs">{entries(integrity.entries)}</span>
                 </span>
@@ -111,7 +111,7 @@ function IntegrityStatus() {
     const brokenId = integrity.brokenId;
     return (
         <span className="flex min-w-0 items-center gap-1.5 text-danger">
-            <ShieldAlert className="size-3.5 flex-none" aria-hidden />
+            <ProblemIcon className="size-4 flex-none" aria-hidden />
             <button type="button" className="truncate underline-offset-2 hover:underline" onClick={() => brokenId !== null && select(brokenId)}>
                 Chain broken at entry <span className="text-xs">#{brokenId}</span>
             </button>
@@ -123,14 +123,8 @@ function ExportButton({ format }: { format: ExportFormat }) {
     const exportLog = useAudit((s) => s.exportLog);
     const label = format.toUpperCase();
     return (
-        <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Export ${label}`}
-            title={`Export the whole log as ${label}`}
-            onClick={() => void exportLog(format)}
-        >
-            <Download aria-hidden className="hidden @3xl:block" /> {label}
+        <Button variant="ghost" aria-label={`Export ${label}`} title={`Export the whole log as ${label}`} onClick={() => void exportLog(format)}>
+            {label}
         </Button>
     );
 }
@@ -140,24 +134,16 @@ function Toolbar() {
     const load = useAudit((s) => s.load);
     const checking = useAudit((s) => s.integrity === 'checking');
     return (
-        // A container: when narrow, the actions drop their labels so the filters keep their room
-        <div className="@container flex h-11 flex-none items-center gap-1.5 border-b border-border-soft px-2.5">
+        // The filters shrink first, so the actions keep their words
+        <div role="group" aria-label="Filters and export" className="flex h-11 flex-none items-center gap-1.5 px-2.5">
             <SearchFilter />
             <EventFilter />
             <ConnectionFilter />
-            <Button variant="ghost" size="icon-sm" onClick={() => void load()} aria-label="Refresh" title="Refresh" className="text-fg3">
-                <RotateCw className="size-3.5" aria-hidden />
+            <Button variant="ghost" size="icon" onClick={() => void load()} aria-label="Refresh" title="Refresh" className="text-fg3">
+                <RefreshIcon aria-hidden />
             </Button>
-            <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void verify()}
-                className="ml-auto"
-                disabled={checking}
-                aria-label="Check integrity"
-                title="Recompute every entry’s hash"
-            >
-                <ShieldCheck aria-hidden /> <span className="hidden @4xl:inline">Check integrity</span>
+            <Button variant="ghost" onClick={() => void verify()} className="ml-auto" disabled={checking} title="Recompute every entry’s hash">
+                Check integrity
             </Button>
             <ExportButton format="csv" />
             <ExportButton format="json" />
@@ -171,7 +157,7 @@ function StatusStrip() {
     const hasMore = useAudit((s) => s.nextCursor !== null);
     const exportError = useAudit((s) => s.exportError);
     return (
-        <div className="flex h-8 flex-none items-center gap-3 border-b border-border-soft px-3.5 text-xs text-fg3">
+        <div className="flex h-7 flex-none items-center gap-3 px-3.5 text-xs text-fg3">
             <span>
                 {entries(loaded)}
                 {hasMore ? ', more as you scroll' : ''}
@@ -192,8 +178,8 @@ function FailedWrites() {
     const failedWrites = useAudit((s) => s.failedWrites);
     if (failedWrites === 0) return null;
     return (
-        <p role="status" className="flex flex-none items-center gap-2 border-b border-border-soft bg-info-soft px-3.5 py-1.5 text-fg2">
-            <TriangleAlert className="size-3.5 flex-none text-info" aria-hidden />
+        <p role="status" className="mx-2 flex flex-none items-center gap-2 rounded-lg bg-info-soft px-3 py-1.5 text-fg2">
+            <WarningIcon className="size-4 flex-none text-info" aria-hidden />
             {entries(failedWrites)} couldn’t be written since launch. Their actions still ran
         </p>
     );
@@ -248,7 +234,7 @@ export function AuditLog() {
                 <ResizablePanel id="entries" minSize={120}>
                     <Entries />
                 </ResizablePanel>
-                <ResizableHandle className="bg-border-soft" />
+                <ResizableHandle className="bg-line" />
                 <ResizablePanel id="details" defaultSize="40%" minSize={80} className="bg-surface">
                     <AuditDetails />
                 </ResizablePanel>

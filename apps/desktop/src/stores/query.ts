@@ -12,6 +12,9 @@ import { rowsAsInsert } from '@/lib/row-copy';
 import { markAccepted, splitStatements } from '@/lib/sql-lint';
 import { useHistory } from './history';
 import { inShownWorkspace, useUi } from './ui';
+import { newTabTarget } from './shown';
+import { tabTarget } from '@/lib/shown';
+import { moveId, tabIds } from '@/lib/tab-order';
 import { isSavingSqlFile, saveSqlFile } from './sql-files';
 
 export type Message = { at: Date; ok: boolean; text: string };
@@ -124,6 +127,8 @@ type QueryState = {
     tables: TableTab[];
     /** Open graph tabs, after the table tabs */
     graphs: GraphTab[];
+    /** Every tab's id in strip order; read it with `tabIds`, which adds the ones just opened */
+    tabOrder: string[];
     /** The shown tab: a query, table or graph */
     activeTab: string;
     /** Run executes the editor selection instead of the whole script when there is one */
@@ -186,7 +191,7 @@ type QueryState = {
     expandGraph: (id: string, table: string) => void;
     closeTab: (id: string) => void;
     /** After a database (or one schema of it) is renamed or dropped: closes its table and graph tabs and,
-     * for a whole database, moves its query tabs to the connection's own */
+     * for a whole database, leaves its query tabs with no connection until one is chosen */
     retarget: (connectionId: string, database: string, schema?: string) => void;
     /** Tabs waiting on "Save changes?" before they close */
     closing: string[];
@@ -202,7 +207,7 @@ type QueryState = {
     workspaceRevision: number;
     /** Explains a table tab's SELECT (its WHERE, filters and order), without running it unless `analyze` */
     explainTable: (id: string, analyze?: boolean) => Promise<void>;
-    /** Puts tab `id` where tab `to` is, among tabs of the same kind (query or table) */
+    /** Puts tab `id` where tab `to` is in the strip */
     moveTab: (id: string, to: string) => void;
     /** Shows another workspace: parks this one's tabs and brings back its own */
     switchWorkspace: (id: string) => void;
@@ -211,8 +216,8 @@ type QueryState = {
 };
 
 /** One workspace's tabs */
-type Tabs = Pick<QueryState, 'queries' | 'tables' | 'graphs' | 'currentQuery' | 'activeTab'>;
-const NO_TABS: Tabs = { queries: [], tables: [], graphs: [], currentQuery: '', activeTab: '' };
+type Tabs = Pick<QueryState, 'queries' | 'tables' | 'graphs' | 'tabOrder' | 'currentQuery' | 'activeTab'>;
+const NO_TABS: Tabs = { queries: [], tables: [], graphs: [], tabOrder: [], currentQuery: '', activeTab: '' };
 
 /** The query tab the editor and results panel show */
 export function currentQuery(s: Pick<QueryState, 'queries' | 'currentQuery'>) {
@@ -446,13 +451,10 @@ export function editStatements(kind: Connection['kind'], schema: string, table: 
     ];
 }
 
-/** The toolbar's choice if it's still open, otherwise the newest connection */
+/** A tab's own connection while it's open. Never another one in its place: a statement written for one
+ * server must not run on a different one */
 export function activeConnection(connections: Connection[], id: string | null) {
-    const picked = connections.find((c) => c.id === id);
-    if (picked) return picked;
-    // The fallback stays in the shown workspace: a new tab never runs on another client's database
-    const shown = connections.filter((c) => inShownWorkspace(c.savedId));
-    return shown[shown.length - 1];
+    return connections.find((c) => c.id === id);
 }
 
 /** `schema.table`, quoted for the engine */
@@ -497,7 +499,7 @@ export function summary({ columns, rowsAffected, rows, truncated, capped, elapse
 }
 
 /** A new query tab; `from` passes on its connection and database, like opening a new script in the same place */
-function queryTab(title: string, from?: QueryTab): QueryTab {
+function queryTab(title: string, from?: Pick<QueryTab, 'connectionId' | 'database'>): QueryTab {
     return {
         id: crypto.randomUUID(),
         title,
@@ -557,9 +559,10 @@ type Saved = {
     parked?: Record<string, { queries: SavedTab[]; currentQuery: string }>;
 };
 
-/** Saved query text and an optional file path survive a restart */
-const savedTabs = (queries: QueryTab[]): SavedTab[] =>
-    queries
+/** Saved query text and an optional file path survive a restart, in strip order */
+const savedTabs = (tabs: Tabs): SavedTab[] =>
+    tabIds(tabs)
+        .flatMap((id) => tabs.queries.find((q) => q.id === id) ?? [])
         .filter((q) => q.saved !== '' || q.filePath !== null)
         .map(({ id, title, saved, filePath, connectionId, database }) => ({ id, title, saved, filePath, connectionId, database }));
 
@@ -568,16 +571,14 @@ const savedTabs = (queries: QueryTab[]): SavedTab[] =>
 let parkedCache: { from: QueryState['parked']; saved: NonNullable<Saved['parked']> } | null = null;
 function savedParked(parked: QueryState['parked']) {
     if (parkedCache?.from !== parked) {
-        const saved = Object.fromEntries(
-            Object.entries(parked).map(([id, p]) => [id, { queries: savedTabs(p.queries), currentQuery: p.currentQuery }]),
-        );
+        const saved = Object.fromEntries(Object.entries(parked).map(([id, p]) => [id, { queries: savedTabs(p), currentQuery: p.currentQuery }]));
         parkedCache = { from: parked, saved };
     }
     return parkedCache.saved;
 }
 
 /** Saved tabs back as tabs, the last shown one current. Tabs saved before tabs had their own
- * connection come back on the newest one */
+ * connection come back with none: the toolbar asks for one */
 function restoreTabs(queries: SavedTab[] | undefined, current: string | undefined): Tabs {
     if (!queries?.length) return NO_TABS;
     const restored = queries.map((q) => ({
@@ -589,7 +590,7 @@ function restoreTabs(queries: SavedTab[] | undefined, current: string | undefine
         database: q.database ?? null,
     }));
     const shown = restored.some((q) => q.id === current) ? current! : restored[0].id;
-    return { queries: restored, tables: [], graphs: [], currentQuery: shown, activeTab: shown };
+    return { queries: restored, tables: [], graphs: [], tabOrder: restored.map((q) => q.id), currentQuery: shown, activeTab: shown };
 }
 
 /** A query tab has unsaved changes, or a table tab unsaved edits */
@@ -671,6 +672,7 @@ export const useQuery = create<QueryState>()(
                 currentQuery: '',
                 tables: [],
                 graphs: [],
+                tabOrder: [],
                 activeTab: '',
                 hasSelection: false,
                 readSelection: () => '',
@@ -678,14 +680,15 @@ export const useQuery = create<QueryState>()(
                 fileError: null,
                 setFileError: (fileError) => set({ fileError }),
                 openQuery: (input) => {
-                    const from = currentQuery(get());
+                    // A connection given without a database runs in its own, never in another's pick
+                    const from = input.connectionId === undefined ? newTabTarget() : { connectionId: input.connectionId, database: null };
                     const title = input.title ?? nextTitle(get().queries);
                     const tab = {
-                        ...queryTab(title, from),
+                        ...queryTab(title),
                         sql: input.sql,
                         saved: input.sql,
                         filePath: input.filePath ?? null,
-                        connectionId: input.connectionId === undefined ? from.connectionId : input.connectionId,
+                        connectionId: from.connectionId,
                         database: input.database === undefined ? from.database : input.database,
                     };
                     set((s) => ({ queries: [...s.queries, tab], currentQuery: tab.id, activeTab: tab.id }));
@@ -838,7 +841,7 @@ export const useQuery = create<QueryState>()(
                 },
 
                 newQuery: () => {
-                    const tab = queryTab(nextTitle(get().queries), currentQuery(get()));
+                    const tab = queryTab(nextTitle(get().queries), newTabTarget());
                     set((s) => ({ queries: [...s.queries, tab], currentQuery: tab.id, activeTab: tab.id }));
                 },
 
@@ -1006,19 +1009,27 @@ export const useQuery = create<QueryState>()(
 
                 closeTab: (id) =>
                     set((s) => {
-                        const order = [...s.queries, ...s.tables, ...s.graphs].map((t) => t.id);
+                        const order = tabIds(s);
                         const queries = s.queries.filter((q) => q.id !== id);
                         const tables = s.tables.filter((t) => t.id !== id);
                         const graphs = s.graphs.filter((g) => g.id !== id);
-                        const left = [...queries, ...tables, ...graphs].map((t) => t.id);
+                        const left = order.filter((t) => t !== id);
                         // Closing the shown tab shows the one that slides into its place, else the one before it
                         const i = order.indexOf(id);
                         // Nothing left: '' shows the empty screen
                         const activeTab = s.activeTab !== id ? s.activeTab : (left[Math.min(i, left.length - 1)] ?? '');
+                        const at = s.queries.findIndex((q) => q.id === id);
                         const current = queries.some((q) => q.id === s.currentQuery)
                             ? s.currentQuery
-                            : (queries[Math.min(i, queries.length - 1)]?.id ?? '');
-                        return { queries, tables, graphs, activeTab, currentQuery: queries.some((q) => q.id === activeTab) ? activeTab : current };
+                            : (queries[Math.min(at, queries.length - 1)]?.id ?? '');
+                        return {
+                            queries,
+                            tables,
+                            graphs,
+                            tabOrder: left,
+                            activeTab,
+                            currentQuery: queries.some((q) => q.id === activeTab) ? activeTab : current,
+                        };
                     }),
 
                 retarget: (connectionId, database, schema) => {
@@ -1027,7 +1038,8 @@ export const useQuery = create<QueryState>()(
                         if (schema !== undefined || q.connectionId !== connectionId) return q;
                         // What produced the last result can't be run again there
                         const lastRun = q.lastRun?.database === database ? null : q.lastRun;
-                        return { ...q, database: q.database === database ? null : q.database, lastRun };
+                        // Its database is gone: it asks for a new place to run, rather than move to another one
+                        return q.database === database ? { ...q, connectionId: null, database: null, lastRun } : { ...q, lastRun };
                     };
                     for (const t of [...get().tables, ...get().graphs]) if (gone(t)) get().closeTab(t.id);
                     set((s) => ({
@@ -1055,18 +1067,7 @@ export const useQuery = create<QueryState>()(
                         updateTable(id, { plan }),
                     );
                 },
-                moveTab: (id, to) =>
-                    set((s) => {
-                        const move = <T extends { id: string }>(list: T[]) => {
-                            const from = list.findIndex((t) => t.id === id);
-                            const at = list.findIndex((t) => t.id === to);
-                            if (from < 0 || at < 0) return list;
-                            const next = [...list];
-                            next.splice(at, 0, ...next.splice(from, 1));
-                            return next;
-                        };
-                        return { queries: move(s.queries), tables: move(s.tables), graphs: move(s.graphs) };
-                    }),
+                moveTab: (id, to) => set((s) => ({ tabOrder: moveId(tabIds(s), id, to) })),
                 parked: {},
                 workspaceRevision: 0,
                 switchWorkspace: (id) => {
@@ -1084,7 +1085,14 @@ export const useQuery = create<QueryState>()(
                         workspaceRevision: s.workspaceRevision + 1,
                         parked: {
                             ...rest,
-                            [from]: { queries: s.queries, tables: s.tables, graphs: s.graphs, currentQuery: s.currentQuery, activeTab: s.activeTab },
+                            [from]: {
+                                queries: s.queries,
+                                tables: s.tables,
+                                graphs: s.graphs,
+                                tabOrder: tabIds(s),
+                                currentQuery: s.currentQuery,
+                                activeTab: s.activeTab,
+                            },
                         },
                     });
                 },
@@ -1104,7 +1112,7 @@ export const useQuery = create<QueryState>()(
             // Only saved SQL survives a restart, and only tabs saved at least once; unsaved edits, results,
             // table tabs and connections end with the app
             partialize: (s): Saved => ({
-                queries: savedTabs(s.queries),
+                queries: savedTabs(s),
                 currentQuery: s.currentQuery,
                 workspace: useUi.getState().workspace,
                 parked: savedParked(s.parked),
@@ -1135,3 +1143,21 @@ export const useQuery = create<QueryState>()(
         },
     ),
 );
+
+// A new tab takes its place at the end of the strip for good, whatever kind opens after it
+useQuery.subscribe((s, prev) => {
+    if (s.queries === prev.queries && s.tables === prev.tables && s.graphs === prev.graphs) return;
+    const ids = tabIds(s);
+    if (ids.length !== s.tabOrder.length || ids.some((id, i) => id !== s.tabOrder[i])) useQuery.setState({ tabOrder: ids });
+});
+
+// The top bar and explorer follow the tab on show, and its connection picker. Switching workspaces
+// swaps the tabs too, where what the workspace last showed wins
+useQuery.subscribe((s, prev) => {
+    if (s.workspaceRevision !== prev.workspaceRevision) return;
+    const next = tabTarget(s);
+    if (!next || !inShownWorkspace(next.savedId)) return;
+    const before = tabTarget(prev);
+    if (s.activeTab === prev.activeTab && before?.savedId === next.savedId && before.database === next.database) return;
+    useUi.getState().show(next.savedId, next.database);
+});

@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Check, ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
+import { iconButton } from '@/components/ui/button';
+import { CheckIcon, OpenIcon, EditIcon, DeleteIcon } from '@/lib/icons';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -17,9 +18,7 @@ import { useQuery } from '@/stores/query';
 import { LOCAL_WORKSPACE, useUi, workspaceOf, type WorkspaceInfo } from '@/stores/ui';
 import { cn, count } from '@/lib/utils';
 
-const item = 'group flex h-8 items-center gap-2 rounded-md px-2 text-left text-[14px] outline-none hover:bg-hover focus-visible:bg-hover';
-const action =
-    'grid size-6 place-items-center rounded text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
+const item = 'group flex h-(--control) items-center gap-2 rounded-md px-2 text-left text-[14px] outline-none hover:bg-hover focus-visible:bg-hover';
 
 /** A workspace's name field: new or renamed, Enter keeps it, Escape leaves it */
 function NameField({ initial, onDone }: { initial: string; onDone: (name: string | null) => void }) {
@@ -46,7 +45,6 @@ function NameField({ initial, onDone }: { initial: string; onDone: (name: string
                 placeholder="Client name…"
                 autoComplete="off"
                 aria-label="Workspace name"
-                className="h-7 text-[14px]"
             />
         </form>
     );
@@ -102,10 +100,10 @@ export function WorkspaceSwitcher() {
                         aria-haspopup="dialog"
                         aria-expanded={open}
                         title="Switch workspace"
-                        className="flex h-7 max-w-48 flex-none items-center gap-1 rounded-md px-2 text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
+                        className="flex h-(--control) max-w-48 flex-none items-center gap-1 rounded-md px-2 text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
                     >
                         <span className="truncate">{name}</span>
-                        <ChevronDown className="size-3.5 flex-none text-fg4" aria-hidden />
+                        <OpenIcon className="size-4 flex-none text-fg4" aria-hidden />
                     </button>
                 </PopoverAnchor>
                 <PopoverContent className="w-64 p-1" aria-label="Workspaces">
@@ -124,9 +122,12 @@ export function WorkspaceSwitcher() {
                                             type="button"
                                             onClick={() => show(w.id)}
                                             aria-current={w.id === current || undefined}
-                                            className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+                                            className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
                                         >
-                                            <Check className={cn('size-3.5 flex-none text-primary', w.id !== current && 'invisible')} aria-hidden />
+                                            <CheckIcon
+                                                className={cn('size-4 flex-none text-primary-text', w.id !== current && 'invisible')}
+                                                aria-hidden
+                                            />
                                             <span className={cn('truncate', w.id === current && 'font-medium')}>{w.name}</span>
                                         </button>
                                         {/* One slot for every row, so counts line up: the count, or on hover and focus the row's actions */}
@@ -143,9 +144,9 @@ export function WorkspaceSwitcher() {
                                                     onClick={() => setEditing(w.id)}
                                                     aria-label={`Rename ${w.name}`}
                                                     title="Rename"
-                                                    className={action}
+                                                    className={iconButton}
                                                 >
-                                                    <Pencil className="size-3" aria-hidden />
+                                                    <EditIcon className="size-3.5" aria-hidden />
                                                 </button>
                                                 {w.id !== LOCAL_WORKSPACE && (
                                                     <button
@@ -153,9 +154,9 @@ export function WorkspaceSwitcher() {
                                                         onClick={() => setRemoving(w)}
                                                         aria-label={`Delete ${w.name}`}
                                                         title="Delete"
-                                                        className={action}
+                                                        className={iconButton}
                                                     >
-                                                        <Trash2 className="size-3" aria-hidden />
+                                                        <DeleteIcon className="size-3.5" aria-hidden />
                                                     </button>
                                                 )}
                                             </span>
@@ -170,7 +171,6 @@ export function WorkspaceSwitcher() {
                             <NameField initial="" onDone={created} />
                         ) : (
                             <button type="button" onClick={() => setEditing('new')} className={cn(item, 'w-full text-fg2')}>
-                                <Plus className="size-3.5 flex-none" aria-hidden />
                                 New workspace
                             </button>
                         )}

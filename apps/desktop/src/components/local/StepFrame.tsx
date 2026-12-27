@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
 /** One wizard step: a heading, a scrolling body and the step's actions along the bottom */
 export function StepFrame({
@@ -6,11 +6,13 @@ export function StepFrame({
     description,
     children,
     footer,
+    footerProps,
 }: {
     title: string;
     description?: ReactNode;
     children: ReactNode;
     footer?: ReactNode;
+    footerProps?: ComponentProps<'footer'>;
 }) {
     return (
         <section aria-labelledby="local-step-title" className="flex min-h-0 flex-1 flex-col">
@@ -21,7 +23,11 @@ export function StepFrame({
                 {description && <p className="mt-1 text-fg3">{description}</p>}
             </header>
             <div className="min-h-0 flex-1 overflow-auto px-5 pb-4">{children}</div>
-            {footer && <footer className="flex flex-none items-center gap-2 border-t border-border-soft px-5 py-3">{footer}</footer>}
+            {footer && (
+                <footer className="flex flex-none items-center gap-2 px-5 py-3" {...footerProps}>
+                    {footer}
+                </footer>
+            )}
         </section>
     );
 }

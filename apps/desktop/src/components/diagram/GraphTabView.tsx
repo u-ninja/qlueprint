@@ -14,7 +14,6 @@ import {
     type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { LayoutGrid, Plus, RotateCw, Unlink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { schemasOf } from '@/components/shell/Explorer';
 import { foreignKeyName, supportsForeignKeyDdl } from '@/lib/schema-ddl';
@@ -185,27 +184,28 @@ function GraphCanvas({ tab }: { tab: GraphTab }) {
     return (
         <GraphContextContext.Provider value={context}>
             <div className="flex min-h-0 flex-1 flex-col">
-                <div className="flex h-9 flex-none items-center gap-1.5 border-b border-border-soft px-3">
-                    <Button variant="ghost" size="xs" disabled={!editable || !graph} onClick={() => openEdit(target, { kind: 'createTable' })}>
-                        <Plus aria-hidden /> New table
+                <div className="flex min-h-10 flex-none flex-wrap items-center gap-0.5 px-2 py-1">
+                    <Button variant="ghost" disabled={!editable || !graph} onClick={() => openEdit(target, { kind: 'createTable' })}>
+                        New table
                     </Button>
                     <Button
                         variant="ghost"
-                        size="xs"
                         disabled={!graph}
                         onClick={() => (resetPositions(target), requestAnimationFrame(() => void fitView({ padding: 0.15 })))}
                     >
-                        <LayoutGrid aria-hidden /> Auto layout
+                        Auto layout
                     </Button>
-                    <Button variant="ghost" size="xs" disabled={loading || applying} onClick={refresh}>
-                        <RotateCw aria-hidden /> Reload
+                    <Button variant="ghost" disabled={loading || applying} onClick={refresh}>
+                        Reload
                     </Button>
                     {canUnlink && (
-                        <Button variant="ghost" size="xs" onClick={() => unlink(selected)}>
-                            <Unlink aria-hidden /> Unlink {selected.table}.{selected.column}
+                        <Button variant="ghost" onClick={() => unlink(selected)}>
+                            <span className="max-w-52 truncate">
+                                Unlink {selected.table}.{selected.column}
+                            </span>
                         </Button>
                     )}
-                    <span className="ml-auto truncate text-xs text-fg3">
+                    <span className="ml-auto truncate px-1.5 text-xs text-fg3">
                         {graph ? `${count(graph.tables.length, 'table')} · ${count(graph.relations.length, 'link')}` : null}
                     </span>
                 </div>
@@ -246,13 +246,13 @@ function GraphCanvas({ tab }: { tab: GraphTab }) {
                     {notice && (
                         <p
                             role="status"
-                            className="absolute bottom-3 left-1/2 max-w-md -translate-x-1/2 rounded-md border border-border bg-elev px-3 py-2 text-[14px] shadow-sm"
+                            className="surface-float absolute bottom-3 left-1/2 max-w-md -translate-x-1/2 rounded-lg px-3 py-2 text-[14px]"
                         >
                             {notice}
                         </p>
                     )}
                 </div>
-                <div className="flex max-h-[40%] flex-none flex-col border-t border-border bg-chrome empty:hidden">
+                <div className="flex max-h-[40%] flex-none flex-col border-t border-border-soft empty:hidden">
                     <SchemaChanges target={target} heading={false} />
                 </div>
             </div>

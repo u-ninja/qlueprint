@@ -3,7 +3,7 @@
 |                       |                                                                                         |
 | --------------------- | --------------------------------------------------------------------------------------- |
 | **Status**            | Product and engineering specification                                                   |
-| **Product**           | QluePrint                                                                              |
+| **Product**           | QluePrint                                                                               |
 | **Design language**   | Solid and dashed                                                                        |
 | **Primary platform**  | Windows desktop first; architecture must remain cross-platform                          |
 | **Application model** | Local-first desktop application with optional cloud collaboration                       |
@@ -188,7 +188,7 @@ Avoid duplicating operating-system title bar controls or creating confusing nest
 
 The default SQL workspace uses a resizable three-region layout:
 
-- **Left explorer:** connection tree and object navigation.
+- **Left explorer:** the shown database’s schemas, tables and other objects.
 - **Center workspace:** SQL editor tabs and query results.
 - **Right inspector:** contextual information about the selected database object.
 
@@ -200,7 +200,7 @@ Persist panel widths and visibility per user preference, with a sensible reset-l
 
 Although desktop is the primary target, the layout must handle smaller windows:
 
-- Collapse the navigation rail before shrinking critical editor content.
+- Shrink the top bar’s search and hide secondary labels before shrinking critical editor content.
 - Allow the inspector to become an overlay or secondary tab.
 - Keep query execution and connection status accessible.
 - Avoid horizontal overflow in dialogs and settings.
@@ -208,7 +208,7 @@ Although desktop is the primary target, the layout must handle smaller windows:
 
 ## 4. Design system — Solid and dashed
 
-**Solid is real, dashed is proposed.** What is in the database has solid edges. Anything the user has changed but not applied is dashed, in the one colour kept for it (amber), and removals are struck through. Applying a change draws its dashed line solid. The approved prototype, exact colours, type and rollout order are in [docs/design/blueprint](design/blueprint/README.md).
+**Solid is real, dashed is proposed.** What is in the database has solid edges. Anything the user has changed but not applied is dashed, in the one colour kept for it (amber), and removals are struck through. Applying a change draws its dashed line solid. The approved prototype, type and rollout order are in [docs/design/blueprint](design/blueprint/README.md); the look (colours, buttons, fields, forms) is Quiet, in [docs/design/quiet](design/quiet/README.md).
 
 ### 4.1 Design goals
 
@@ -254,12 +254,12 @@ Use semantic design tokens. Components consume semantic tokens rather than hardc
 
 **Dark theme direction**
 
-- App background: Prussian blue.
-- Primary and elevated surfaces: one step lighter Prussian blue.
-- Borders: muted blue.
+- App shell: graphite, a neutral near-black.
+- Primary and elevated surfaces: one step lighter graphite.
+- Areas are told apart by tone; lines only between table rows, group rows and beside side panels.
 - Primary text: soft white, not pure white everywhere.
-- Secondary text: pale muted blue.
-- Primary accent: pale line blue, with dark text on it.
+- Secondary text: cool grey.
+- Main button: mid blue with white text; links, focus and keys: pale line blue. Blue is used for nothing else but selection.
 - Success: accessible green.
 - Proposed changes: amber, used for nothing else.
 - Danger: red.
@@ -267,10 +267,10 @@ Use semantic design tokens. Components consume semantic tokens rather than hardc
 
 **Light theme direction**
 
-- App background: cool drafting-film grey.
+- App shell: cool light grey.
 - Primary surface: white.
-- Elevated surface: white with subtle border or shadow.
-- Borders: cool blue-grey.
+- Elevated surface: white with a shadow.
+- Lines: a faint ink tint.
 - Primary text: dark blue ink.
 - Secondary text: muted slate.
 - Primary accent: the logo's blueprint blue.
@@ -280,7 +280,7 @@ Do not simply invert dark theme colors. The light theme needs its own contrast a
 
 **Semantic token groups**
 
-`background`, `foreground`, `surface`, `surface-elevated`, `surface-muted`, `surface-hover`, `surface-selected`, `border`, `border-strong`, `input`, `ring`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `proposed`, `success`, `danger`, `info`, `editor-background`, `editor-foreground`, `grid-header`, `grid-row-hover`, `grid-row-selected`, `focus`.
+`shell`, `sheet`, `field`, `field-hover`, `edge`, `background`, `foreground`, `surface`, `surface-elevated`, `surface-muted`, `surface-hover`, `surface-selected`, `border`, `border-strong`, `ring`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `proposed`, `success`, `danger`, `info`, `editor-background`, `editor-foreground`, `grid-header`, `grid-row-hover`, `grid-row-selected`, `focus`.
 
 Maintain WCAG 2.2 AA contrast for normal text and interactive controls wherever applicable. Do not use color alone to convey status.
 
@@ -316,16 +316,18 @@ Use a 4 px base spacing system:
 | 20–24 px | Section separation       |
 | 32 px    | Major content separation |
 
+Controls are 28 px high everywhere: buttons, fields, selects, date fields, segmented tabs, list and menu rows, toolbars. A button inside a row or field may be 24 px, never less. Scrollbars, date fields, checkboxes and selects are drawn by the app, not the operating system.
+
 Radii:
 
-| Element            | Radius   |
-| ------------------ | -------- |
-| Small controls     | 5–6 px   |
-| Inputs and buttons | 6–8 px   |
-| Cards and panels   | 8–10 px  |
-| Large dialogs      | 10–12 px |
+| Element             | Radius |
+| ------------------- | ------ |
+| Controls and fields | 9 px   |
+| Groups and menus    | 12 px  |
+| The sheet           | 14 px  |
+| Dialogs             | 18 px  |
 
-Use subtle borders and restrained shadows. Do not wrap every group in a card; use spacing and dividers to establish hierarchy.
+Buttons are plain text or icons until pointed at, with one solid blue button per area. Fields are grey and borderless; forms are grouped rows. A Stronger outlines setting (also on with the system’s high-contrast preference) draws edges of at least 3:1. Controls are flat; only layers that float over content cast a shadow. Corners are continuous (G2, as Apple draws them) where the web view supports it, and circular elsewhere.
 
 ### 4.6 Icons
 
@@ -354,13 +356,13 @@ QluePrint opens directly into the database workspace. There is no dashboard, wel
 
 **First launch: empty workspace**
 
-| Area                | What to show                                                     |
-| ------------------- | ---------------------------------------------------------------- |
+| Area                | What to show                                                    |
+| ------------------- | --------------------------------------------------------------- |
 | Top bar             | QluePrint logo, Local Workspace, theme switch, optional sign-in |
-| Left navigation     | Workspace, Connections, Queries, History                         |
-| Main area           | Empty SQL editor                                                 |
-| Bottom panel        | Collapsed results panel                                          |
-| Connection selector | Select a database or create one                                  |
+| Left navigation     | Workspace, Connections, Queries, History                        |
+| Main area           | Empty SQL editor                                                |
+| Bottom panel        | Collapsed results panel                                         |
+| Connection selector | Select a database or create one                                 |
 
 The editor's empty state shows a small welcome:
 
@@ -598,7 +600,7 @@ Tamper evidence:
 
 Failure policy: a failed audit write never blocks or fails the action it describes. It is logged and counted, and the Audit log screen shows how many entries are missing.
 
-The **Audit log** screen (navigation rail) lists entries newest first with filters for event type, connection and text, shows the selected entry in full, runs the integrity check and exports CSV or JSON.
+The **Audit log** screen (at the explorer’s foot) lists entries newest first with filters for event type, connection and text, shows the selected entry in full, runs the integrity check and exports CSV or JSON.
 
 Open questions:
 

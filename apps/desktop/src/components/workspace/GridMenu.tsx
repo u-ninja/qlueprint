@@ -1,25 +1,3 @@
-import {
-    ArrowDown,
-    ArrowDownLeft,
-    ArrowUp,
-    ArrowUpRight,
-    CalendarRange,
-    ArrowDownToLine,
-    ChevronsLeftRight,
-    ClipboardCopy,
-    ClipboardPaste,
-    Copy,
-    Filter,
-    FilterX,
-    ListFilter,
-    PanelRightOpen,
-    Pencil,
-    Plus,
-    SquareDashed,
-    Trash2,
-    Undo2,
-    X,
-} from 'lucide-react';
 import type { IncomingRef, ResultColumn } from '@/bindings';
 import {
     ContextMenuContent,
@@ -116,60 +94,43 @@ export function GridMenu({
                     {edit && (
                         <>
                             <ContextMenuItem onSelect={edit.onEdit}>
-                                <Pencil aria-hidden />
                                 Edit value
                                 <ContextMenuShortcut>Enter</ContextMenuShortcut>
                             </ContextMenuItem>
                             <ContextMenuItem onSelect={edit.onPaste}>
-                                <ClipboardPaste aria-hidden />
                                 Paste
                                 <ContextMenuShortcut>{pasteKeys}</ContextMenuShortcut>
                             </ContextMenuItem>
-                            {edit.onFillDown && (
-                                <ContextMenuItem onSelect={edit.onFillDown}>
-                                    <ArrowDownToLine aria-hidden />
-                                    Fill down
-                                </ContextMenuItem>
-                            )}
+                            {edit.onFillDown && <ContextMenuItem onSelect={edit.onFillDown}>Fill down</ContextMenuItem>}
                             {edit.onSetNull && (
                                 <ContextMenuItem disabled={!range && value === null} onSelect={edit.onSetNull}>
-                                    <X aria-hidden />
                                     {range ? `Set ${range.cells.toLocaleString()} cells to NULL` : 'Set to NULL'}
                                     <ContextMenuShortcut>{deleteKey}</ContextMenuShortcut>
                                 </ContextMenuItem>
                             )}
                             {edit.onRevert && (
-                                <ContextMenuItem onSelect={edit.onRevert}>
-                                    <Undo2 aria-hidden />
-                                    {range ? 'Revert changes in selection' : 'Revert change'}
-                                </ContextMenuItem>
+                                <ContextMenuItem onSelect={edit.onRevert}>{range ? 'Revert changes in selection' : 'Revert change'}</ContextMenuItem>
                             )}
                             <ContextMenuSeparator />
                         </>
                     )}
                     <ContextMenuItem onSelect={onShowValue}>
-                        <PanelRightOpen aria-hidden />
                         Show value
                         <ContextMenuShortcut>Space</ContextMenuShortcut>
                     </ContextMenuItem>
                     {range ? (
                         <ContextMenuItem onSelect={range.onCopy}>
-                            <Copy aria-hidden />
                             Copy {range.cells.toLocaleString()} cells
                             <ContextMenuShortcut>{copyKeys}</ContextMenuShortcut>
                         </ContextMenuItem>
                     ) : (
                         <ContextMenuItem onSelect={() => copy(value ?? null)}>
-                            <Copy aria-hidden />
                             Copy value
                             <ContextMenuShortcut>{copyKeys}</ContextMenuShortcut>
                         </ContextMenuItem>
                     )}
                     <ContextMenuSub>
-                        <ContextMenuSubTrigger>
-                            <ClipboardCopy aria-hidden />
-                            Copy as
-                        </ContextMenuSubTrigger>
+                        <ContextMenuSubTrigger>Copy as</ContextMenuSubTrigger>
                         <ContextMenuSubContent className="w-60">
                             <ContextMenuItem onSelect={() => copy(sqlValue(cell.value, numeric, engine))}>SQL value</ContextMenuItem>
                             <ContextMenuItem
@@ -193,17 +154,13 @@ export function GridMenu({
                                     onSelect={() => onOpenRelated(reference, value)}
                                     title={`Open the ${reference.table} row this value points to`}
                                 >
-                                    <ArrowUpRight aria-hidden />
                                     <span className="min-w-0 truncate">Open referenced row</span>
                                     <ContextMenuShortcut>{openClick}</ContextMenuShortcut>
                                 </ContextMenuItem>
                             )}
                             {referencedBy?.length ? (
                                 <ContextMenuSub>
-                                    <ContextMenuSubTrigger>
-                                        <ArrowDownLeft aria-hidden />
-                                        Open rows that reference this
-                                    </ContextMenuSubTrigger>
+                                    <ContextMenuSubTrigger>Open rows that reference this</ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-60">
                                         {referencedBy.map((r) => (
                                             <ContextMenuItem
@@ -225,23 +182,18 @@ export function GridMenu({
                     <ContextMenuSeparator />
                     <ContextMenuLabel>Filter by this value</ContextMenuLabel>
                     <ContextMenuItem onSelect={() => (value === null ? by('null') : by('=', day ?? value))}>
-                        <Filter aria-hidden />
                         <span className="truncate">
                             Only <span className="font-data">{short(day ?? value ?? null)}</span>
                         </span>
                     </ContextMenuItem>
                     <ContextMenuItem onSelect={() => (value === null ? by('not null') : by('<>', value))}>
-                        <FilterX aria-hidden />
                         <span className="truncate">
                             Hide <span className="font-data">{short(value ?? null)}</span>
                         </span>
                     </ContextMenuItem>
                     {value !== null && value !== undefined && (ordered || kind === 'text') && (
                         <ContextMenuSub>
-                            <ContextMenuSubTrigger>
-                                <ChevronsLeftRight aria-hidden />
-                                More filters
-                            </ContextMenuSubTrigger>
+                            <ContextMenuSubTrigger>More filters</ContextMenuSubTrigger>
                             <ContextMenuSubContent className="w-60">
                                 {ordered ? (
                                     <>
@@ -287,23 +239,11 @@ export function GridMenu({
             <ContextMenuLabel className="truncate">
                 Column <span className="font-medium">{name}</span>
             </ContextMenuLabel>
-            <ContextMenuItem onSelect={() => onSort({ column: name, desc: false })}>
-                <ArrowUp aria-hidden />
-                Sort ascending
-            </ContextMenuItem>
-            <ContextMenuItem onSelect={() => onSort({ column: name, desc: true })}>
-                <ArrowDown aria-hidden />
-                Sort descending
-            </ContextMenuItem>
-            {sort?.column === name && (
-                <ContextMenuItem onSelect={() => onSort(null)}>
-                    <X aria-hidden />
-                    Clear sort
-                </ContextMenuItem>
-            )}
+            <ContextMenuItem onSelect={() => onSort({ column: name, desc: false })}>Sort ascending</ContextMenuItem>
+            <ContextMenuItem onSelect={() => onSort({ column: name, desc: true })}>Sort descending</ContextMenuItem>
+            {sort?.column === name && <ContextMenuItem onSelect={() => onSort(null)}>Clear sort</ContextMenuItem>}
             {/* After the menu closes, so it doesn't take focus back from the form */}
             <ContextMenuItem onSelect={() => setTimeout(() => onEditFilter(name))}>
-                {kind === 'date' || kind === 'datetime' ? <CalendarRange aria-hidden /> : <ListFilter aria-hidden />}
                 {kind === 'date' || kind === 'datetime' ? 'Filter by date…' : 'Filter…'}
             </ContextMenuItem>
             {!cell && (
@@ -314,16 +254,10 @@ export function GridMenu({
             )}
             {current && (
                 <ContextMenuItem onSelect={() => setFilter(name, null)} title={describeFilter(current)}>
-                    <FilterX aria-hidden />
                     Clear this filter
                 </ContextMenuItem>
             )}
-            {filters.length > 1 && (
-                <ContextMenuItem onSelect={onClearFilters}>
-                    <FilterX aria-hidden />
-                    Clear all {filters.length} filters
-                </ContextMenuItem>
-            )}
+            {filters.length > 1 && <ContextMenuItem onSelect={onClearFilters}>Clear all {filters.length} filters</ContextMenuItem>}
             {schema && (
                 <>
                     <ContextMenuSeparator />
@@ -368,39 +302,23 @@ export function RowMenu({
         <ContextMenuContent className="w-64">
             {(onInsert || onDuplicate) && (
                 <>
-                    {onInsert && (
-                        <ContextMenuItem onSelect={onInsert}>
-                            <Plus aria-hidden />
-                            Add row
-                        </ContextMenuItem>
-                    )}
-                    {onDuplicate && (
-                        <ContextMenuItem onSelect={onDuplicate}>
-                            <Copy aria-hidden />
-                            Duplicate {what}
-                        </ContextMenuItem>
-                    )}
+                    {onInsert && <ContextMenuItem onSelect={onInsert}>Add row</ContextMenuItem>}
+                    {onDuplicate && <ContextMenuItem onSelect={onDuplicate}>Duplicate {what}</ContextMenuItem>}
                     <ContextMenuSeparator />
                 </>
             )}
             <ContextMenuItem onSelect={onCopy}>
-                <Copy aria-hidden />
                 Copy {what}
                 <ContextMenuShortcut>{copyKeys}</ContextMenuShortcut>
             </ContextMenuItem>
-            <ContextMenuItem onSelect={onCopyJson}>
-                <ClipboardCopy aria-hidden />
-                Copy {what} as JSON
-            </ContextMenuItem>
+            <ContextMenuItem onSelect={onCopyJson}>Copy {what} as JSON</ContextMenuItem>
             {onCopyInsert && (
                 <ContextMenuItem onSelect={onCopyInsert}>
-                    <ClipboardCopy aria-hidden />
                     Copy {what} as {rows === 1 ? 'an INSERT statement' : 'INSERT statements'}
                 </ContextMenuItem>
             )}
             <ContextMenuSeparator />
             <ContextMenuItem onSelect={onSelectAll}>
-                <SquareDashed aria-hidden />
                 Select all rows
                 <ContextMenuShortcut>{selectAllKeys}</ContextMenuShortcut>
             </ContextMenuItem>
@@ -408,16 +326,10 @@ export function RowMenu({
                 <>
                     <ContextMenuSeparator />
                     {deleted ? (
-                        <ContextMenuItem onSelect={onDelete}>
-                            <Undo2 aria-hidden />
-                            Restore {what}
-                        </ContextMenuItem>
+                        <ContextMenuItem onSelect={onDelete}>Restore {what}</ContextMenuItem>
                     ) : (
                         // Staged like any edit: nothing is deleted until Save
-                        <ContextMenuDestructiveItem onSelect={onDelete}>
-                            <Trash2 aria-hidden />
-                            Delete {what}
-                        </ContextMenuDestructiveItem>
+                        <ContextMenuDestructiveItem onSelect={onDelete}>Delete {what}</ContextMenuDestructiveItem>
                     )}
                 </>
             )}

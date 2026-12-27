@@ -20,7 +20,8 @@ const mocks = {
         'export const readTextFile = (...args) => globalThis.fileMocks.read(...args); export const writeTextFile = (...args) => globalThis.fileMocks.write(...args);',
     '@/lib/utils': 'export const isTauri = true; export const count = () => "";',
     '@/bindings': 'export const commands = { runQuery: (...args) => globalThis.queryMock(...args) };',
-    './connections': 'export const errorMessage = (e) => String(e); export const useConnections = { getState: () => ({ connections: globalThis.connectionMocks ?? [] }) };',
+    './connections':
+        'export const errorMessage = (e) => String(e); export const useConnections = { getState: () => ({ saved: [], connections: globalThis.connectionMocks ?? [] }) };',
     '@/stores/connections': 'export const errorMessage = (e) => String(e);',
     '@/lib/column-filter': 'export const filterSql = () => "";',
     '@/lib/sql-quote': 'export const quoteName = () => ""; export const sqlValue = () => "";',
@@ -29,7 +30,7 @@ const mocks = {
     '@/lib/row-copy': 'export const rowsAsInsert = () => "";',
     '@/lib/sql-lint': 'export const markAccepted = () => {}; export const splitStatements = () => [];',
     './history': 'export const useHistory = { getState: () => ({ addEntry: (entry) => globalThis.historyMock?.(entry) }) };',
-    './ui': 'import { create } from "zustand"; export const useUi = create(() => ({ workspace: "local" })); export const inShownWorkspace = () => true;',
+    './ui': 'import { create } from "zustand"; export const useUi = create(() => ({ workspace: "local", shown: {}, show: () => {} })); export const inShownWorkspace = () => true;',
     '@/stores/ui': 'export { useUi } from "./ui";',
 };
 // Both UI imports must resolve to the same mocked module.

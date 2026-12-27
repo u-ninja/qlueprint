@@ -1,7 +1,8 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ArrowDown, ArrowUp, ArrowUpRight, ChevronDown, ChevronUp, Filter, Search, X } from 'lucide-react';
+import { SortDownIcon, SortUpIcon, FollowIcon, PreviousMatchIcon, NextMatchIcon, FilterIcon, SearchIcon, CloseIcon } from '@/lib/icons';
+import { cellText } from '@/lib/cell-field';
 import { useCopy } from '@/lib/use-copy';
 import type { ColumnKind, IncomingRef, QueryOutput, ResultColumn, TableDetails } from '@/bindings';
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu';
@@ -56,7 +57,7 @@ function widthOf({ name, typeName, kind }: ResultColumn) {
     const ui = css.getPropertyValue('--font-ui');
     const sample = samples[kind];
     const byType = sample ? textWidth(`14px ${css.getPropertyValue('--font-grid')}`, sample) + 22 : kindWidths[kind]!;
-    const header = textWidth(`500 14px ${ui}`, name) + textWidth(`12px ${ui}`, typeName.toLowerCase()) + 70;
+    const header = textWidth(`600 14px ${ui}`, name) + textWidth(`12px ${ui}`, typeName.toLowerCase()) + 70;
     return Math.round(Math.min(Math.max(byType, header), 420));
 }
 
@@ -326,6 +327,7 @@ export function ResultsGrid({
         const key = editor?.keyOf(row);
         return key === undefined ? undefined : editor?.edits[key]?.changes[output.columns[col].name];
     };
+    const readable = (value: string | null, c: number) => cellText(value, editor?.field(c)?.options, output.columns[c].kind === 'bool');
     const valueAt = (r: number, c: number) => {
         const change = staged(data[r], c);
         return change ? change.to : data[r][c];
@@ -629,12 +631,30 @@ export function ResultsGrid({
     // Sorting or hiding rows here only covers what was loaded; say so when the row cap cut the result short
     const partial = !server && output.truncated && (sort !== null || filters.length > 0 || (onlyMatches && !!query));
     const width = GUTTER + table.getTotalSize();
-    const gutter = 'sticky left-0 z-10 flex w-13 flex-none items-center justify-end border-r border-border-soft pr-2.5';
-    const findButton = 'grid size-6 flex-none place-items-center rounded text-fg3 hover:bg-hover hover:text-foreground disabled:opacity-40';
+    const gutter = 'sticky left-0 z-10 flex w-13 flex-none items-center justify-end pr-2.5';
+    const findButton =
+        'grid size-(--control) flex-none place-items-center rounded-sm text-fg3 hover:bg-hover hover:text-foreground disabled:opacity-40';
 
     return (
         <Popover open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
             <div className="flex h-full flex-col">
+                <GridToolbar
+                    onInsert={editor?.insert}
+                    onAddColumn={schemaOps('')?.onAddColumn}
+                    onDuplicate={selectedOps?.onDuplicate}
+                    onDelete={selectedOps?.onDelete}
+                    restore={selectedOps?.deleted}
+                    rowsPicked={wholeRows}
+                    refresh={toolbar.refresh}
+                    limit={toolbar.limit}
+                    fileName={toolbar.fileName}
+                    scope={count(exported.length, 'row')}
+                    formats={[
+                        { id: 'csv', label: 'CSV', ext: 'csv', text: () => rowsAsCsv(output.columns, exported) },
+                        { id: 'json', label: 'JSON', ext: 'json', text: () => rowsAsJson(output.columns, exported) },
+                    ]}
+                    onError={setNotice}
+                />
                 <div className="flex min-h-0 flex-1" onKeyDown={onGridKeyDown}>
                     <div className="relative h-full min-w-0 flex-1">
                         {/* The menu's target clears as it closes, so its props (a scan for staged changes) aren't rebuilt on every render */}
@@ -700,14 +720,14 @@ export function ResultsGrid({
                                                     title="Find in results (Ctrl/Cmd+F)"
                                                     className={findButton}
                                                 >
-                                                    <Search className="size-3.5" aria-hidden />
+                                                    <SearchIcon className="size-3.5" aria-hidden />
                                                 </button>
                                             </div>
                                             {table.getHeaderGroups()[0].headers.map((header) => {
                                                 const column = output.columns[header.index];
                                                 const numeric = column.kind === 'number';
                                                 const sorted = sort?.column === column.name ? (sort.desc ? 'descending' : 'ascending') : undefined;
-                                                const Arrow = sorted === 'descending' ? ArrowDown : ArrowUp;
+                                                const Arrow = sorted === 'descending' ? SortDownIcon : SortUpIcon;
                                                 const filtered = filterOf(column.name);
                                                 const ref = links.refs.get(column.name);
                                                 const cell = (
@@ -717,7 +737,7 @@ export function ResultsGrid({
                                                         aria-sort={sorted ?? 'none'}
                                                         data-header-col={header.index}
                                                         style={{ width: header.getSize() }}
-                                                        className="relative flex flex-none border-r border-border-soft"
+                                                        className="group/th relative flex flex-none"
                                                     >
                                                         {/* The whole header is the sort target: a big, familiar click target */}
                                                         <button
@@ -729,26 +749,26 @@ export function ResultsGrid({
                                                                 numeric && 'justify-end',
                                                             )}
                                                         >
-                                                            <span className="truncate font-medium">
+                                                            <span className="truncate font-semibold">
                                                                 {flexRender(header.column.columnDef.header, header.getContext())}
                                                             </span>
                                                             <span className="flex-none text-xs text-fg4">{column.typeName.toLowerCase()}</span>
                                                             {ref && (
-                                                                <ArrowUpRight
+                                                                <FollowIcon
                                                                     aria-label={`references ${ref.label}`}
-                                                                    className="size-3 flex-none text-fg3"
+                                                                    className="size-3.5 flex-none text-fg3"
                                                                 />
                                                             )}
                                                             {filtered && (
-                                                                <Filter
+                                                                <FilterIcon
                                                                     aria-label={`Filtered: ${describeFilter(filtered)}`}
-                                                                    className="size-3 flex-none text-primary-text"
+                                                                    className="size-3.5 flex-none text-primary-text"
                                                                 />
                                                             )}
                                                             <Arrow
                                                                 aria-hidden
                                                                 className={cn(
-                                                                    'size-3 flex-none',
+                                                                    'size-3.5 flex-none',
                                                                     sorted ? 'text-primary-text' : 'text-fg4 opacity-0 group-hover/sort:opacity-100',
                                                                 )}
                                                             />
@@ -761,6 +781,8 @@ export function ResultsGrid({
                                                             aria-hidden
                                                             className={cn(
                                                                 'absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-primary/40',
+                                                                // Without column rules, pointing at the header shows where to drag
+                                                                'after:absolute after:inset-y-2 after:left-1/2 after:w-px group-hover/th:after:bg-fill-strong',
                                                                 header.column.getIsResizing() && 'bg-primary/60',
                                                             )}
                                                         />
@@ -792,7 +814,7 @@ export function ResultsGrid({
                                                         role="row"
                                                         aria-rowindex={item.index + 2}
                                                         className={cn(
-                                                            'group absolute left-0 flex w-full border-b border-border-soft hover:bg-hover',
+                                                            'group absolute left-0 flex w-full border-b border-border-soft hover:bg-fill/50',
                                                             deleted && 'text-fg3 line-through decoration-pencil',
                                                             isNew && 'bg-pencil-soft text-pencil-text',
                                                         )}
@@ -894,7 +916,7 @@ export function ResultsGrid({
                                                                         isCurrent && 'ring-1 ring-info ring-inset',
                                                                         change && 'relative bg-pencil-soft text-pencil-text',
                                                                         inRange && 'bg-primary-soft',
-                                                                        isSelected && 'bg-primary-soft ring-1 ring-primary ring-inset',
+                                                                        isSelected && 'bg-primary-soft ring-1 ring-ring ring-inset',
                                                                         ref && 'decoration-fg4 decoration-dotted underline-offset-2 hover:underline',
                                                                         ref && linking ? 'cursor-pointer underline decoration-solid' : cursor,
                                                                         isTyping && 'p-0',
@@ -904,7 +926,7 @@ export function ResultsGrid({
                                                                         <CellEditor
                                                                             value={value}
                                                                             field={editor!.field(col)}
-                                                                            className="h-full w-full min-w-0 bg-elev px-2.5 text-foreground ring-1 ring-primary outline-none ring-inset"
+                                                                            className="h-full w-full min-w-0 bg-elev px-2.5 text-foreground ring-1 ring-ring outline-none ring-inset"
                                                                             onDone={(to, refocus) => {
                                                                                 setTyping(null);
                                                                                 if (to !== undefined) editor?.stage([{ row: row.original, col, to }]);
@@ -914,7 +936,7 @@ export function ResultsGrid({
                                                                     ) : (
                                                                         // A new row's column left unset takes the table's default
                                                                         <span className="truncate">
-                                                                            {isNew && !change ? 'DEFAULT' : (value ?? 'NULL')}
+                                                                            {isNew && !change ? 'DEFAULT' : (readable(value, col) ?? 'NULL')}
                                                                         </span>
                                                                     )}
                                                                     {change && !isTyping && (
@@ -937,7 +959,7 @@ export function ResultsGrid({
                                                 // One outline over the range, not a border per cell; the fill handle sits on its corner
                                                 <div
                                                     aria-hidden
-                                                    className={cn('pointer-events-none absolute z-[5]', multi && 'ring-1 ring-primary ring-inset')}
+                                                    className={cn('pointer-events-none absolute z-[5]', multi && 'ring-1 ring-ring ring-inset')}
                                                     style={rectStyle(range)}
                                                 >
                                                     {editor && (
@@ -961,7 +983,7 @@ export function ResultsGrid({
                                             {fillTo && (
                                                 <div
                                                     aria-hidden
-                                                    className="pointer-events-none absolute z-[5] border border-dashed border-primary"
+                                                    className="pointer-events-none absolute z-[5] border border-dashed border-ring"
                                                     style={rectStyle(fillTo)}
                                                 />
                                             )}
@@ -1094,7 +1116,7 @@ export function ResultsGrid({
                                 role="search"
                                 className="absolute top-9 right-3 z-40 flex items-center gap-1 rounded-lg bg-elev p-1 pl-2 text-xs shadow-md ring-1 ring-border has-[input:focus-visible]:ring-ring/60"
                             >
-                                <Search className="size-3.5 flex-none text-fg3" aria-hidden />
+                                <SearchIcon className="size-3.5 flex-none text-fg3" aria-hidden />
                                 <input
                                     ref={findRef}
                                     autoFocus
@@ -1120,7 +1142,7 @@ export function ResultsGrid({
                                     title="Previous (Shift+Enter)"
                                     className={findButton}
                                 >
-                                    <ChevronUp className="size-3.5" aria-hidden />
+                                    <PreviousMatchIcon className="size-3.5" aria-hidden />
                                 </button>
                                 <button
                                     onClick={() => step(1)}
@@ -1129,7 +1151,7 @@ export function ResultsGrid({
                                     title="Next (Enter)"
                                     className={findButton}
                                 >
-                                    <ChevronDown className="size-3.5" aria-hidden />
+                                    <NextMatchIcon className="size-3.5" aria-hidden />
                                 </button>
                                 {!server && (
                                     <button
@@ -1138,16 +1160,15 @@ export function ResultsGrid({
                                         title="Show only rows with a match"
                                         className={cn(
                                             findButton,
-                                            'flex w-auto gap-1 px-1.5 whitespace-nowrap',
+                                            'flex w-auto px-1.5 whitespace-nowrap',
                                             onlyMatches && 'bg-primary-soft text-primary-text',
                                         )}
                                     >
-                                        <Filter className="size-3.5" aria-hidden />
                                         Only matches
                                     </button>
                                 )}
                                 <button onClick={closeFind} aria-label="Close find" title="Close (Esc)" className={findButton}>
-                                    <X className="size-3.5" aria-hidden />
+                                    <CloseIcon className="size-3.5" aria-hidden />
                                 </button>
                             </div>
                         )}
@@ -1171,7 +1192,7 @@ export function ResultsGrid({
                         <ValuePanel
                             column={output.columns[selected.col]}
                             row={selected.row + 1}
-                            value={valueAt(selected.row, selected.col)}
+                            value={readable(valueAt(selected.row, selected.col), selected.col)}
                             onClose={() => {
                                 setPreviewing(false);
                                 scrollRef.current?.focus();
@@ -1179,22 +1200,6 @@ export function ResultsGrid({
                         />
                     )}
                 </div>
-                <GridToolbar
-                    onInsert={editor?.insert}
-                    onAddColumn={schemaOps('')?.onAddColumn}
-                    onDuplicate={selectedOps?.onDuplicate}
-                    onDelete={selectedOps?.onDelete}
-                    restore={selectedOps?.deleted}
-                    refresh={toolbar.refresh}
-                    limit={toolbar.limit}
-                    fileName={toolbar.fileName}
-                    scope={count(exported.length, 'row')}
-                    formats={[
-                        { id: 'csv', label: 'CSV', ext: 'csv', text: () => rowsAsCsv(output.columns, exported) },
-                        { id: 'json', label: 'JSON', ext: 'json', text: () => rowsAsJson(output.columns, exported) },
-                    ]}
-                    onError={setNotice}
-                />
             </div>
         </Popover>
     );

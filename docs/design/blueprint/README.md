@@ -2,6 +2,8 @@
 
 **Status:** approved by the owner on 2026-12-27. It replaces Obsidian Flow and rolls out in steps (below), so parts of the app still look like the old design. `docs/design-system.md` describes what has shipped.
 
+For the look (colours, radii, buttons, fields, forms) follow [Quiet](../quiet/README.md), which supersedes the styling here; the solid and dashed meaning stays.
+
 Open `index.html` in a browser; it needs no server. All data in it is made up and nothing connects to a database.
 
 ## The idea
@@ -35,13 +37,15 @@ Applying a change draws its dashed line solid. That is the one special animation
 
 | Name | Light | Dark | Use |
 | --- | --- | --- | --- |
-| Film | `#f2f5f6` | `#0b1c3a` | Window, panels |
-| Sheet | `#ffffff` | `#0f2347` | Grid, editor, tables in the graph |
-| Ink | `#14213d` | `#e8eef8` | Text |
+| Film | `#f2f5f6` | `#16181c` | Window, panels |
+| Sheet | `#ffffff` | `#1c1f24` | Grid, editor, tables in the graph |
+| Ink | `#14213d` | `#e9ebef` | Text |
 | Blueprint | `#173f9e` | `#8fb3e8` | Main button, selection, keys |
 | Pencil line | `#b8770a` | `#e3a22c` | Proposed changes only |
 | Pencil text | `#835200` | `#f0be62` | Proposed values |
 | Danger | `#b3261e` | `#ff9a8f` | Errors only |
+
+Dark is graphite, not navy: blue appears only as the accent, selection, links and focus. Controls are 28 px high.
 
 In SQL, keywords are blueprint blue, strings green, functions violet and numbers teal (`#0a6a78` light, `#5fd0dc` dark). Nothing in SQL is amber, because amber only means "not applied yet".
 

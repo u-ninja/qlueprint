@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { ArrowDownToLine, ArrowRight } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -47,28 +46,25 @@ export function UpdateButton() {
         <>
             {update && (
                 <Button
-                    variant="secondary"
-                    size="xs"
+                    variant="ghost"
                     disabled={busy}
                     onClick={() => useUpdates.setState({ installOpen: true })}
                     title={failed ? `Update failed: ${progress}. Click to try again.` : `QluePrint ${update.version} is ready to install`}
                 >
-                    <ArrowDownToLine aria-hidden />
                     <span aria-live="polite">{busy ? `Updating… ${progress}%` : failed ? 'Update failed' : `Update to ${update.version}`}</span>
                 </Button>
             )}
             <Dialog open={installOpen && !!update} onOpenChange={(open) => !busy && useUpdates.setState({ installOpen: open })}>
-                <DialogContent className="sm:max-w-lg" showCloseButton={!busy}>
+                <DialogContent className="flex max-h-[calc(100%-2rem)] flex-col sm:max-w-lg" showCloseButton={!busy}>
                     <DialogHeader>
-                        <p className="text-xs font-medium text-primary-text">Update available</p>
                         <DialogTitle className="text-lg">QluePrint {update?.version}</DialogTitle>
-                        <DialogDescription className="flex items-center gap-1.5 text-xs">
-                            <span>{version}</span>
-                            <ArrowRight className="size-3" aria-hidden />
-                            <span className="text-fg">{update?.version}</span>
+                        <DialogDescription className="text-xs">
+                            <span>
+                                An update is available. You have {version}; this installs <span className="text-fg">{update?.version}</span>.
+                            </span>
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="-mx-4 max-h-[20rem] overflow-y-auto px-4 py-1">
+                    <div className="-mx-5 max-h-[20rem] min-h-0 overflow-y-auto px-5">
                         {changes.length > 0 ? (
                             <ReleaseNotes changes={changes} />
                         ) : (
@@ -103,11 +99,11 @@ export function UpdateButton() {
                             <p className="text-xs text-fg3">{progress < 100 ? `Downloading ${progress}%` : 'Installing, then restarting…'}</p>
                         </div>
                     ) : (
-                        <DialogFooter>
-                            <Button variant="outline" size="sm" onClick={() => useUpdates.setState({ installOpen: false })}>
+                        <DialogFooter className="flex-none">
+                            <Button variant="ghost" onClick={() => useUpdates.setState({ installOpen: false })}>
                                 Later
                             </Button>
-                            <Button size="sm" variant={dirty ? 'destructive' : 'default'} onClick={() => void installUpdate()}>
+                            <Button variant={dirty ? 'destructive-solid' : 'default'} onClick={() => void installUpdate()}>
                                 {failed ? 'Try again' : dirty ? 'Restart without saving' : 'Update and restart'}
                             </Button>
                         </DialogFooter>

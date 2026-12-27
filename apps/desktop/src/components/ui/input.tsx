@@ -1,13 +1,15 @@
 import * as React from 'react';
 import { cn } from 'cn';
+import { useRowControl } from '@/lib/row-control';
 
-function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+function Input({ className, type, ...rest }: React.ComponentProps<'input'>) {
+    const props = useRowControl(rest);
     return (
         <input
             type={type}
             data-slot="input"
             className={cn(
-                'h-8 w-full min-w-0 rounded-md border surface-recessed px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40',
+                'h-(--control) w-full min-w-0 rounded-md field-box px-2.5 py-0.5 text-sm outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground',
                 className,
             )}
             {...props}

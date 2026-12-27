@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Braces, CalendarDays, Columns3, ListFilter, Quote, X } from 'lucide-react';
+import { CloseIcon } from '@/lib/icons';
 import type { ColumnInfo } from '@/bindings';
 import { useConnections, type Connection } from '@/stores/connections';
 import { useQuery, type TableTab } from '@/stores/query';
@@ -8,10 +8,10 @@ import { columnsOf, sqlName } from '@/lib/columns';
 import { suggestWhere, type SuggestColumn, type Suggestion } from '@/lib/where-suggest';
 import { cn } from '@/lib/utils';
 import { filterKindOf } from '@/lib/column-filter';
-import { Button } from '@/components/ui/button';
+import { Button, iconButton } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Input } from '@/components/ui/input';
-import { calendarClass, calendarClassNames, fromDay, toDay, withSeconds } from './ColumnFilterForm';
+import { fromDay, toDay, withSeconds } from '@/lib/days';
 
 /** A column's calendar kind: DATE picks a day, DATETIME and TIMESTAMP a day and a time, others none */
 function dateKind(kind: string, typeName: string) {
@@ -20,7 +20,6 @@ function dateKind(kind: string, typeName: string) {
 }
 
 const NUMERIC = /int|numeric|decimal|real|double|float|serial|money|number/i;
-const icons = { column: Columns3, operator: Braces, value: Quote, keyword: Braces, picker: CalendarDays };
 
 /** Distinct values of a column in the loaded rows, most frequent first, as SQL literals */
 function sampleValues(tab: TableTab, column: string, numeric: boolean, kind: Connection['kind'] | undefined) {
@@ -149,7 +148,7 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                 insertPicked();
             }}
             aria-label={label}
-            className="h-7 w-32 px-2 font-data text-xs"
+            className="w-32 px-2 font-data"
         />
     );
 
@@ -178,11 +177,12 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
             else setPicking(null);
             return;
         }
+        // Tab inserts only into something typed, so it moves on from an empty box
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             setOpen(true);
             if (items.length) setActive((current + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length);
-        } else if ((e.key === 'Enter' || e.key === 'Tab') && shown && (current >= 0 || e.key === 'Tab')) {
+        } else if (shown && ((e.key === 'Enter' && current >= 0) || (e.key === 'Tab' && !e.shiftKey && draft))) {
             e.preventDefault();
             accept(items[Math.max(current, 0)]);
         } else if (e.key === ' ' && e.ctrlKey) {
@@ -206,11 +206,10 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                 setOpen(false);
                 setPicking(null);
             }}
-            // The input itself has no outline: the whole box shows focus, so the WHERE label lights up with it
-            className="relative -mx-1.5 flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-ring/70"
+            // The input itself has no outline: the whole box shows focus
+            className="field-box relative flex h-(--control) min-w-50 flex-1 items-center gap-2 rounded-md px-2.5"
         >
-            <ListFilter className={cn('size-3.5 flex-none', t.where ? 'text-primary-text' : 'text-fg4')} aria-hidden />
-            <span className="flex-none font-mono text-[11px] text-fg4">WHERE</span>
+            <span className={cn('flex-none font-mono text-[11px]', t.where ? 'text-primary-text' : 'text-fg3')}>WHERE</span>
             <input
                 ref={inputRef}
                 autoComplete="off"
@@ -223,9 +222,8 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                 }}
                 onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
                 onFocus={() => setOpen(true)}
-
                 onKeyDown={onKeyDown}
-                placeholder={columns.length ? `${columns[0].name} = …   start typing for columns` : "status = 'active'"}
+                placeholder="Filter rows, e.g. status = 'paid'"
                 role="combobox"
                 aria-expanded={shown}
                 aria-controls={listId}
@@ -235,7 +233,7 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
-                className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-fg4"
+                className="h-(--control) min-w-0 flex-1 bg-transparent font-mono text-[13px] text-foreground outline-none placeholder:text-fg4"
             />
             {draft !== t.where && !shown && <span className="flex-none text-xs text-fg4">Enter to apply</span>}
             {(t.where || draft) && (
@@ -244,9 +242,9 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                     onClick={() => (t.where ? apply('') : setDraft(''))}
                     aria-label="Clear filter"
                     title="Clear filter"
-                    className="grid size-5 flex-none place-items-center rounded text-fg3 hover:bg-hover hover:text-foreground"
+                    className={iconButton}
                 >
-                    <X className="size-3.5" aria-hidden />
+                    <CloseIcon className="size-4" aria-hidden />
                 </button>
             )}
 
@@ -276,18 +274,9 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                                 setDay2(r?.to ? toDay(r.to) : '');
                             }}
                             defaultMonth={fromDay(day)}
-                            className={calendarClass}
-                            classNames={calendarClassNames}
                         />
                     ) : (
-                        <Calendar
-                            mode="single"
-                            selected={fromDay(day)}
-                            onSelect={(d) => setDay(d ? toDay(d) : '')}
-                            defaultMonth={fromDay(day)}
-                            className={calendarClass}
-                            classNames={calendarClassNames}
-                        />
+                        <Calendar mode="single" selected={fromDay(day)} onSelect={(d) => setDay(d ? toDay(d) : '')} defaultMonth={fromDay(day)} />
                     )}
                     {picking.kind === 'datetime' && (
                         <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1.5 text-xs">
@@ -303,7 +292,7 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                     )}
                     <div className="flex items-center gap-1.5">
                         {picking.range && !picking.kind.endsWith('time') && <span className="text-xs text-fg4">Both days included</span>}
-                        <Button type="button" size="sm" className="ml-auto" disabled={!pickedAll} onClick={insertPicked}>
+                        <Button type="button" className="ml-auto" disabled={!pickedAll} onClick={insertPicked}>
                             Insert
                         </Button>
                     </div>
@@ -314,7 +303,6 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                 <div className="absolute top-full left-20 z-50 mt-1.5 w-80 overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10">
                     <ul id={listId} role="listbox" aria-label="Suggestions" className="max-h-64 overflow-auto p-1">
                         {items.map((item, i) => {
-                            const Icon = icons[item.kind];
                             return (
                                 <li
                                     key={`${item.kind}:${item.label}`}
@@ -332,7 +320,6 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                                         i === current && 'bg-accent text-accent-foreground',
                                     )}
                                 >
-                                    <Icon className="size-3.5 flex-none text-fg4" aria-hidden />
                                     <span className="min-w-0 truncate font-mono">{item.label}</span>
                                     {item.detail && <span className="ml-auto flex-none truncate pl-3 text-xs text-fg4">{item.detail}</span>}
                                 </li>

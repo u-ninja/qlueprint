@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { CloseIcon } from '@/lib/icons';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -18,7 +18,7 @@ import { useConnections } from '@/stores/connections';
 import { changesOf, useSchemaEdit } from '@/stores/schema-edit';
 
 /** One schema's staged edits as SQL, in the order they will run: nothing reaches the database until Apply */
-export function SchemaChanges({ target, heading = true }: { target: Target; heading?: boolean }) {
+export function SchemaChanges({ target, heading = true, primary = true }: { target: Target; heading?: boolean; primary?: boolean }) {
     const kind = useConnections((s) => s.connections.find((c) => c.id === target.connectionId)?.kind);
     const changes = useSchemaEdit((s) => changesOf(s, target));
     const error = useSchemaEdit((s) => s.errors[targetKey(target)]);
@@ -30,7 +30,7 @@ export function SchemaChanges({ target, heading = true }: { target: Target; head
     const run = () => void apply(target);
     // One button; a change that deletes data wraps it in a confirmation
     const applyButton = (onClick?: () => void) => (
-        <Button size="xs" disabled={applying} onClick={onClick}>
+        <Button variant={primary ? 'default' : 'ghost'} disabled={applying} onClick={onClick}>
             {applying ? 'Applying…' : 'Apply'}
         </Button>
     );
@@ -43,7 +43,7 @@ export function SchemaChanges({ target, heading = true }: { target: Target; head
                 </h2>
                 <span className="text-xs text-fg3">Nothing runs until you apply</span>
                 <div className="ml-auto flex items-center gap-1.5">
-                    <Button variant="ghost" size="xs" disabled={applying} onClick={() => discard(target)}>
+                    <Button variant="ghost" disabled={applying} onClick={() => discard(target)}>
                         Discard all
                     </Button>
                     {destructive.length ? (
@@ -61,7 +61,7 @@ export function SchemaChanges({ target, heading = true }: { target: Target; head
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                     <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                    <AlertDialogAction variant="destructive" onClick={run}>
+                                    <AlertDialogAction variant="destructive-solid" onClick={run}>
                                         Apply
                                     </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -73,13 +73,13 @@ export function SchemaChanges({ target, heading = true }: { target: Target; head
                 </div>
             </div>
             {error && (
-                <p role="alert" className="border-t border-border-soft bg-danger-soft px-3 py-1.5 text-[14px] text-danger">
+                <p role="alert" className="mx-2 rounded-md bg-danger-soft px-3 py-1.5 text-[14px] text-danger">
                     {error}
                 </p>
             )}
-            <ol className="min-h-0 flex-1 overflow-auto border-t border-border-soft">
+            <ol className="min-h-0 flex-1 overflow-auto">
                 {changes.map((c) => (
-                    <li key={c.id} className="flex items-start gap-2 border-b border-border-soft px-3 py-1.5 last:border-b-0">
+                    <li key={c.id} className="flex items-start gap-2 px-3 py-2">
                         <div className="min-w-0 flex-1">
                             <p className="text-[14px]">{describeChange(c)}</p>
                             <pre className="mt-0.5 overflow-x-auto font-mono text-[11.5px] leading-snug text-fg3">
@@ -88,12 +88,12 @@ export function SchemaChanges({ target, heading = true }: { target: Target; head
                         </div>
                         <Button
                             variant="ghost"
-                            size="icon-xs"
+                            size="icon"
                             disabled={applying}
                             aria-label={`Remove: ${describeChange(c)}`}
                             onClick={() => unstage(target, c.id)}
                         >
-                            <X aria-hidden />
+                            <CloseIcon aria-hidden />
                         </Button>
                     </li>
                 ))}

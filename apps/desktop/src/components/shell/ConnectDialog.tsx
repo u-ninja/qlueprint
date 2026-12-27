@@ -1,12 +1,21 @@
 import { useRef, useState, type ClipboardEvent, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon } from 'lucide-react';
+import { ExpandIcon, HideIcon, PreviousIcon, ShowIcon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/loading';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { SwitchRow } from '@/components/ui/setting-row';
+import { Group, GroupInline, GroupRow } from '@/components/ui/group';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Facts } from '@/components/local/StepFrame';
 import { commands, type ConnectRequest, type Engine, type MssqlAuth, type SavedConnection, type SslMode } from '@/bindings';
@@ -23,8 +32,8 @@ import {
     type SslMode as StringSslMode,
     type StringEngine,
 } from '@/lib/connection-string';
+import { useFieldChecks } from '@/lib/use-field-checks';
 import { Enter } from '@/lib/spring';
-import { cn } from '@/lib/utils';
 import { EngineLogo } from './engine-logos';
 
 /** The form's values, as typed; `port` stays text until the request is built */
@@ -157,11 +166,16 @@ function requestOf(engine: ConnectEngine, v: Values): ConnectRequest {
     };
 }
 
+const isPort = (text: string) => {
+    const port = Number(text);
+    return Number.isInteger(port) && port >= 1 && port <= 65535;
+};
+
 /** `<database> on <host>`, the file name for SQLite; the port only when it isn't the usual one */
 function defaultName(engine: ConnectEngine, v: Values) {
     if (engine.kind === 'sqlite') return v.path.split(/[\\/]/).pop() ?? '';
     const host = serverName(v.host.trim() || 'localhost', engine.kind === 'mssql' ? v.instance : '');
-    const where = v.port && Number(v.port) !== engine.port ? `${host}:${v.port}` : host;
+    const where = isPort(v.port) && Number(v.port) !== engine.port ? `${host}:${v.port}` : host;
     return `${v.database.trim() || engineName[engine.id]} on ${where}`;
 }
 
@@ -195,13 +209,38 @@ function fromParsed(p: Parsed, prev: Values): Values {
     };
 }
 
-function Field({ label, name, ...props }: { label: string; name: string } & ComponentProps<typeof Input>) {
-    const id = `connect-${name}`;
+/** What is wrong with each field that has a rule, keyed by its input's `data-check` */
+type FieldName = 'name' | 'host' | 'port' | 'user' | 'path' | 'string';
+
+type Checks = ReturnType<typeof useFieldChecks<FieldName>>;
+
+function Field({ label, name, error, ...props }: { label: string; name: string; error?: string } & ComponentProps<typeof Input>) {
     return (
-        <div className="grid min-w-0 gap-1.5">
-            <Label htmlFor={id}>{label}</Label>
-            <Input id={id} name={name} autoComplete="off" spellCheck={false} {...props} />
-        </div>
+        <GroupRow label={label} id={`connect-${name}`} error={error}>
+            <Input name={name} autoComplete="off" spellCheck={false} {...props} />
+        </GroupRow>
+    );
+}
+
+/** A field that can be shown, to check what was typed or pasted */
+function PasswordField(props: { value: string; onChange: ComponentProps<'input'>['onChange']; placeholder?: string }) {
+    const [shown, setShown] = useState(false);
+    const Icon = shown ? HideIcon : ShowIcon;
+    return (
+        <GroupRow label="Password" id="connect-password">
+            <Input name="password" type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} {...props} />
+            <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Show password"
+                title="Show password"
+                aria-pressed={shown}
+                onClick={() => setShown(!shown)}
+            >
+                <Icon aria-hidden />
+            </Button>
+        </GroupRow>
     );
 }
 
@@ -236,43 +275,27 @@ function DatabaseField({
     }
 
     return (
-        <div className="grid gap-1.5">
-            <Label htmlFor="connect-database">Database</Label>
-            <div className="flex gap-2">
-                {databases ? (
-                    <Select value={value || undefined} onValueChange={onChange}>
-                        <SelectTrigger id="connect-database" className="min-w-0 flex-1">
-                            <SelectValue placeholder={placeholder} />
-                        </SelectTrigger>
-                        <SelectContent position="popper">
-                            {databases.map((name) => (
-                                <SelectItem key={name} value={name}>
-                                    {name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                ) : (
-                    <Input
-                        id="connect-database"
-                        value={value}
-                        onChange={(e) => onChange(e.target.value)}
-                        placeholder={placeholder}
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="min-w-0 flex-1"
-                    />
-                )}
-                <Button type="button" variant="outline" onClick={browse} disabled={loading}>
-                    {loading ? 'Loading…' : 'Browse'}
-                </Button>
-            </div>
-            {error && (
-                <p role="alert" className="text-sm text-danger">
-                    {error}
-                </p>
+        <GroupRow label="Database" id="connect-database" error={error}>
+            {databases ? (
+                <Select value={value || undefined} onValueChange={onChange}>
+                    <SelectTrigger>
+                        <SelectValue placeholder={placeholder} />
+                    </SelectTrigger>
+                    <SelectContent position="popper">
+                        {databases.map((name) => (
+                            <SelectItem key={name} value={name}>
+                                {name}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+            ) : (
+                <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoComplete="off" spellCheck={false} />
             )}
-        </div>
+            <Button type="button" variant="ghost" onClick={browse} disabled={loading}>
+                {loading ? 'Loading…' : 'Browse'}
+            </Button>
+        </GroupRow>
     );
 }
 
@@ -292,19 +315,19 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 
 function PickEngine({ selected, onPick }: { selected: Engine; onPick: (id: Engine) => void }) {
     return (
-        <Enter x={-16} className="grid gap-4">
+        <Enter x={-16} className="grid min-h-0 gap-4 overflow-y-auto">
             <DialogHeader>
                 <DialogTitle>Connect to a database</DialogTitle>
                 <DialogDescription>Pick the type of database to connect to.</DialogDescription>
             </DialogHeader>
-            <div role="group" aria-label="Database type" className="grid grid-cols-2 gap-2" onKeyDown={moveFocus}>
+            <div role="group" aria-label="Database type" className="grid grid-cols-2 gap-1" onKeyDown={moveFocus}>
                 {connectEngines.map((e) => (
                     <button
                         key={e.id}
                         type="button"
                         autoFocus={e.id === selected}
                         onClick={() => onPick(e.id)}
-                        className="flex items-center gap-3 rounded-lg border border-border-soft px-3 py-3 text-left transition-colors hover:border-border hover:bg-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
+                        className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-left inset-ring-1 inset-ring-edge transition-colors hover:bg-fill focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
                     >
                         <EngineLogo id={e.id} className="size-7 flex-none" />
                         <span className="min-w-0">
@@ -326,7 +349,7 @@ const notSet = <span className="text-fg3">Not set</span>;
 function Understood({ parsed, password }: { parsed: Parsed; password: string }) {
     if (parsed.engine === 'sqlite')
         return (
-            <div className="font-mono text-xs">
+            <div className="px-3 font-mono text-xs">
                 <Facts rows={[['File', parsed.path]]} />
             </div>
         );
@@ -350,22 +373,21 @@ function Understood({ parsed, password }: { parsed: Parsed; password: string }) 
     if (parsed.encrypt !== undefined) rows.push(['Encrypt', parsed.encrypt ? 'Yes' : 'No']);
     if (parsed.trustServerCertificate !== undefined) rows.push(['Trust certificate', parsed.trustServerCertificate ? 'Yes' : 'No']);
     return (
-        <div className="font-mono text-xs">
+        <div className="px-3 font-mono text-xs">
             <Facts rows={rows} />
         </div>
     );
 }
 
 /** Postgres and MySQL: the TLS mode, and a CA file for the modes that check the certificate */
-function SslFields({ kind, values, change }: { kind: 'postgres' | 'mysql'; values: Values; change: (patch: Partial<Values>) => void }) {
+function SslRows({ kind, values, change }: { kind: 'postgres' | 'mysql'; values: Values; change: (patch: Partial<Values>) => void }) {
     // MySQL has no "allow": it reads as preferred
     const mode = kind === 'mysql' && values.sslMode === 'allow' ? 'prefer' : values.sslMode;
     return (
         <>
-            <div className="grid gap-1.5">
-                <Label htmlFor="connect-ssl">SSL</Label>
+            <GroupRow label="SSL" id="connect-ssl" hint={sslHints[mode]}>
                 <Select value={mode} onValueChange={(sslMode) => change({ sslMode: sslMode as SslMode })}>
-                    <SelectTrigger id="connect-ssl" aria-describedby="connect-ssl-hint" className="w-full">
+                    <SelectTrigger>
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent position="popper">
@@ -376,10 +398,7 @@ function SslFields({ kind, values, change }: { kind: 'postgres' | 'mysql'; value
                         ))}
                     </SelectContent>
                 </Select>
-                <p id="connect-ssl-hint" className="text-xs text-fg3">
-                    {sslHints[mode]}
-                </p>
-            </div>
+            </GroupRow>
             {mode.startsWith('verify') && (
                 <Field
                     label="CA certificate"
@@ -416,54 +435,59 @@ function MicrosoftSignIn({ values, onSignedIn }: { values: Values; onSignedIn: (
     }
 
     return (
-        <div className="grid gap-1.5">
-            <div className="flex min-h-8 items-center gap-2">
-                <p className="min-w-0 flex-1 truncate text-sm" title={values.user || undefined}>
-                    {values.user ? (
-                        <>
-                            <span className="text-fg3">Signed in as </span>
-                            {values.user}
-                        </>
-                    ) : (
-                        <span className="text-fg3">Not signed in</span>
-                    )}
-                </p>
-                {state === 'waiting' ? (
-                    <Button type="button" variant="outline" onClick={cancel}>
-                        Cancel sign-in
-                    </Button>
-                ) : (
-                    <Button type="button" variant="outline" onClick={signIn}>
-                        {values.user ? 'Switch account' : 'Sign in with Microsoft'}
-                    </Button>
-                )}
-            </div>
-            {state === 'waiting' && (
-                <p role="status" className="flex items-center gap-2 text-sm text-fg3">
-                    <Spinner className="size-4" />
-                    Finish signing in in your browser…
-                </p>
+        <GroupRow
+            label="Account"
+            id="connect-account"
+            hint={
+                state === 'waiting' && (
+                    <span role="status" className="flex items-center gap-2">
+                        <Spinner className="size-4" />
+                        Finish signing in in your browser…
+                    </span>
+                )
+            }
+            error={typeof state === 'object' && state.error}
+        >
+            <p className="min-w-0 flex-1 truncate px-2.5 leading-7" title={values.user || undefined}>
+                {values.user || <span className="text-fg3">Not signed in</span>}
+            </p>
+            {state === 'waiting' ? (
+                <Button type="button" variant="ghost" onClick={cancel}>
+                    Cancel sign-in
+                </Button>
+            ) : (
+                <Button id="connect-account" type="button" variant="ghost" onClick={signIn}>
+                    {values.user ? 'Switch account' : 'Sign in with Microsoft'}
+                </Button>
             )}
-            {typeof state === 'object' && (
-                <p role="alert" className="text-sm text-danger">
-                    {state.error}
-                </p>
-            )}
-        </div>
+        </GroupRow>
     );
 }
 
 /** SQL Server's sign-in: the method, then what it needs */
-function MssqlLogin({ values, change, edit }: { values: Values; change: (patch: Partial<Values>) => void; edit?: SavedConnection }) {
+function MssqlLogin({
+    values,
+    change,
+    edit,
+    checks,
+}: {
+    values: Values;
+    change: (patch: Partial<Values>) => void;
+    edit?: SavedConnection;
+    checks: Checks;
+}) {
     const method = authMethod(values.auth);
     // An empty password keeps the saved one only when it was saved for the same kind of sign-in
     const keeps = edit?.config.kind === 'mssql' && edit.config.auth === values.auth;
     return (
         <>
-            <div className="grid gap-1.5">
-                <Label htmlFor="connect-auth">Authentication</Label>
+            <GroupRow
+                label="Method"
+                id="connect-auth"
+                hint={method.hint && <span className={method.warn ? 'text-info' : undefined}>{method.hint}</span>}
+            >
                 <Select value={values.auth} onValueChange={(auth) => change({ auth: auth as MssqlAuth, password: '' })}>
-                    <SelectTrigger id="connect-auth" aria-describedby={method.hint ? 'connect-auth-hint' : undefined} className="w-full">
+                    <SelectTrigger>
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent position="popper">
@@ -474,24 +498,24 @@ function MssqlLogin({ values, change, edit }: { values: Values; change: (patch: 
                         ))}
                     </SelectContent>
                 </Select>
-                {method.hint && (
-                    <p id="connect-auth-hint" className={cn('text-xs', method.warn ? 'text-info' : 'text-fg3')}>
-                        {method.hint}
-                    </p>
-                )}
-            </div>
+            </GroupRow>
             {method.user && (
-                <div className="grid grid-cols-2 gap-2">
-                    <Field label={method.user} name="user" value={values.user} onChange={(e) => change({ user: e.target.value })} required />
+                <>
                     <Field
-                        label="Password"
-                        name="password"
-                        type="password"
+                        label={method.user}
+                        {...checks.field('user')}
+                        name="user"
+                        error={checks.errorOf('user')}
+                        value={values.user}
+                        onChange={(e) => change({ user: e.target.value })}
+                        required
+                    />
+                    <PasswordField
                         value={values.password}
                         onChange={(e) => change({ password: e.target.value })}
                         placeholder={keeps ? 'Unchanged' : undefined}
                     />
-                </div>
+                </>
             )}
             {values.auth === 'entra_interactive' && <MicrosoftSignIn values={values} onSignedIn={(user) => change({ user })} />}
         </>
@@ -502,66 +526,66 @@ function MssqlLogin({ values, change, edit }: { values: Values; change: (patch: 
 function MssqlAdvanced({ values, change }: { values: Values; change: (patch: Partial<Values>) => void }) {
     const encrypt = encrypts(values);
     const entra = values.auth === 'entra_interactive' || values.auth === 'entra_password';
+    const tenant = entra || values.auth === 'azure_cli';
     return (
         <>
-            <SwitchRow
-                id="connect-encrypt"
-                label="Encrypt"
-                description="Encrypt everything, not just the login. On for Azure SQL"
-                checked={encrypt}
-                onCheckedChange={(on) => change({ encrypt: on })}
-            />
-            <SwitchRow
-                id="connect-trust"
-                label="Trust server certificate"
-                description={encrypt ? 'Accept any certificate, without checking who issued it' : 'Only used with Encrypt on'}
-                checked={values.trustServerCertificate}
-                onCheckedChange={(trustServerCertificate) => change({ trustServerCertificate })}
-                disabled={!encrypt}
-            />
-            {encrypt && values.trustServerCertificate && (
-                <p role="note" className="text-sm text-info">
-                    Anyone between you and the server could pose as it. Keep this for servers you run yourself.
-                </p>
-            )}
-            {(entra || values.auth === 'azure_cli') && (
-                <div className={cn('grid gap-2', entra && 'grid-cols-2')}>
-                    <Field
-                        label="Tenant ID"
-                        name="tenant"
-                        value={values.tenantId}
-                        onChange={(e) => change({ tenantId: e.target.value })}
-                        placeholder={values.auth === 'entra_interactive' ? 'From the server' : entra ? 'organizations' : 'The CLI’s default'}
-                        className="font-mono text-xs"
+            <Group heading="Encryption">
+                <GroupRow wide id="connect-encrypt" label="Encrypt" hint="Encrypt everything, not just the login. On for Azure SQL">
+                    <Switch checked={encrypt} onCheckedChange={(on) => change({ encrypt: on })} />
+                </GroupRow>
+                <GroupRow
+                    wide
+                    id="connect-trust"
+                    label="Trust server certificate"
+                    hint={
+                        !encrypt ? (
+                            'Only used with Encrypt on'
+                        ) : values.trustServerCertificate ? (
+                            <span className="text-info">
+                                Anyone between you and the server could pose as it. Keep this for servers you run yourself.
+                            </span>
+                        ) : (
+                            'Accept any certificate, without checking who issued it'
+                        )
+                    }
+                >
+                    <Switch
+                        checked={values.trustServerCertificate}
+                        onCheckedChange={(trustServerCertificate) => change({ trustServerCertificate })}
+                        disabled={!encrypt}
                     />
-                    {entra && (
+                </GroupRow>
+            </Group>
+            {(tenant || values.auth === 'managed_identity') && (
+                <Group heading={values.auth === 'managed_identity' ? 'Managed identity' : 'Microsoft Entra'}>
+                    {tenant && (
+                        <Field
+                            label="Tenant ID"
+                            name="tenant"
+                            value={values.tenantId}
+                            onChange={(e) => change({ tenantId: e.target.value })}
+                            placeholder={values.auth === 'entra_interactive' ? 'From the server' : entra ? 'organizations' : 'The CLI’s default'}
+                            className="font-mono text-xs"
+                        />
+                    )}
+                    {(entra || values.auth === 'managed_identity') && (
                         <Field
                             label="Client ID"
                             name="client"
                             value={values.clientId}
                             onChange={(e) => change({ clientId: e.target.value })}
-                            placeholder="SQL Server driver’s"
+                            placeholder={entra ? 'SQL Server driver’s' : 'System-assigned'}
                             className="font-mono text-xs"
                         />
                     )}
-                </div>
+                </Group>
             )}
             {entra && (
-                <p className="text-xs text-fg3">
+                <p className="px-3 text-xs text-fg3">
                     {values.auth === 'entra_interactive' && 'Leave Tenant ID empty to use the tenant the server trusts, as for a guest account. '}
                     Signs in as Microsoft’s SQL Server driver app, which every organization already trusts. To sign in as your own app registration,
                     enter its client ID.
                 </p>
-            )}
-            {values.auth === 'managed_identity' && (
-                <Field
-                    label="Managed identity client ID"
-                    name="client"
-                    value={values.clientId}
-                    onChange={(e) => change({ clientId: e.target.value })}
-                    placeholder="System-assigned"
-                    className="font-mono text-xs"
-                />
             )}
         </>
     );
@@ -587,6 +611,16 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
     const parsed = mode === 'string' ? parseConnectionString(text) : null;
     const target = parsed?.ok ? engineFor(parsed.value, engine, !!edit) : null;
     const stringError = parsed && (!parsed.ok ? parsed.error : typeof target === 'object' && target ? target.error : '');
+
+    const checks = useFieldChecks<FieldName>({
+        name: !name.trim() && 'Give the connection a name.',
+        host: !values.host.trim() && 'Enter the server’s host name, such as localhost.',
+        port: !isPort(values.port) && 'Port must be a number from 1 to 65535.',
+        user: !values.user.trim() && 'Enter the user name to sign in with.',
+        path: !values.path.trim() && 'Enter the path to the database file.',
+        string: stringError || false,
+    });
+    const form = useRef<HTMLFormElement>(null);
 
     function change(patch: Partial<Values>) {
         setValues((v) => ({ ...v, ...patch }));
@@ -622,6 +656,7 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
     }
 
     async function runTest() {
+        if (!checks.check(form.current)) return;
         setTest('testing');
         try {
             await commands.testConnection(requestOf(engine, values), edit?.id ?? null);
@@ -633,11 +668,8 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
 
     async function onSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        // Submit stays enabled so a bad string is pointed at instead of leaving a dead button
-        if (stringError) {
-            document.getElementById('connect-string')?.focus();
-            return;
-        }
+        // Submit stays enabled, so a bad field is pointed at instead of leaving a dead button
+        if (!checks.check(form.current)) return;
         // One status line: a failed Connect replaces a test's result instead of stacking under it
         setTest(null);
         setPending(true);
@@ -658,12 +690,20 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
     }
 
     return (
-        <Enter x={edit ? 0 : 16} className="grid gap-4">
+        <Enter x={edit ? 0 : 16} className="flex min-h-0 flex-col gap-4">
             <DialogHeader>
                 <div className="flex items-center gap-2 pr-6">
                     {onBack && (
-                        <Button type="button" variant="ghost" size="icon-sm" onClick={onBack} className="-ml-1.5" aria-label="Back to database types">
-                            <ChevronLeftIcon />
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={onBack}
+                            className="-ml-1.5"
+                            aria-label="Back to database types"
+                            title="Back"
+                        >
+                            <PreviousIcon />
                         </Button>
                     )}
                     <EngineLogo id={engineId} className="size-5 flex-none" />
@@ -676,194 +716,212 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
                 </DialogDescription>
             </DialogHeader>
 
-            <form className="grid min-w-0 gap-4" onSubmit={onSubmit}>
-                <Field label="Name" name="name" value={name} onChange={(e) => setOwnName(e.target.value)} required />
+            <form ref={form} noValidate className="flex min-h-0 flex-col gap-4" onSubmit={onSubmit}>
+                {/* Scrolls when long, so the footer stays in view; the padding keeps focus rings whole */}
+                <div className="-m-1 flex min-h-0 flex-col gap-3 overflow-y-auto p-1">
+                    <Group>
+                        <Field
+                            label="Name"
+                            {...checks.field('name')}
+                            name="name"
+                            error={checks.errorOf('name')}
+                            value={name}
+                            onChange={(e) => setOwnName(e.target.value)}
+                            required
+                        />
+                    </Group>
 
-                <Tabs value={mode} onValueChange={switchMode} className="gap-3">
-                    <TabsList className="w-full">
-                        <TabsTrigger value="fields">Fields</TabsTrigger>
-                        <TabsTrigger value="string">Connection string</TabsTrigger>
-                    </TabsList>
+                    <Tabs value={mode} onValueChange={switchMode} className="gap-3">
+                        <TabsList className="w-full">
+                            <TabsTrigger value="fields">Fields</TabsTrigger>
+                            <TabsTrigger value="string">Connection string</TabsTrigger>
+                        </TabsList>
 
-                    <TabsContent value="fields" className="grid gap-3">
-                        <div className="grid gap-3" onPaste={onPaste}>
-                            {server ? (
-                                <>
-                                    <div className={cn('grid gap-2', mssql ? 'grid-cols-[1fr_7rem_5.5rem]' : 'grid-cols-[1fr_6rem]')}>
-                                        <Field
-                                            label="Host"
-                                            name="host"
-                                            value={values.host}
-                                            onChange={(e) => change({ host: e.target.value })}
-                                            required
-                                        />
-                                        {mssql && (
-                                            <Field
-                                                label="Instance"
-                                                name="instance"
-                                                value={values.instance}
-                                                onChange={(e) => change({ instance: e.target.value })}
-                                                placeholder="Default"
+                        <TabsContent value="fields" className="grid gap-3">
+                            <div className="grid gap-3" onPaste={onPaste}>
+                                {server ? (
+                                    <>
+                                        <Group heading="Server">
+                                            <GroupRow label="Host" id="connect-host" error={checks.errorOf('host')}>
+                                                <Input
+                                                    {...checks.field('host')}
+                                                    name="host"
+                                                    value={values.host}
+                                                    onChange={(e) => change({ host: e.target.value })}
+                                                    autoComplete="off"
+                                                    spellCheck={false}
+                                                    required
+                                                />
+                                                <GroupInline label="Port" id="connect-port" error={checks.errorOf('port')}>
+                                                    <Input
+                                                        {...checks.field('port')}
+                                                        name="port"
+                                                        inputMode="numeric"
+                                                        value={values.port}
+                                                        onChange={(e) => change({ port: e.target.value })}
+                                                        autoComplete="off"
+                                                        required
+                                                    />
+                                                </GroupInline>
+                                            </GroupRow>
+                                            {mssql && (
+                                                <Field
+                                                    label="Instance"
+                                                    name="instance"
+                                                    value={values.instance}
+                                                    onChange={(e) => change({ instance: e.target.value })}
+                                                    placeholder="Default"
+                                                />
+                                            )}
+                                            <DatabaseField
+                                                value={values.database}
+                                                onChange={(database) => change({ database })}
+                                                placeholder={engine.noDatabase}
+                                                request={() => requestOf(engine, values)}
                                             />
-                                        )}
-                                        <Field
-                                            label="Port"
-                                            name="port"
-                                            type="number"
-                                            inputMode="numeric"
-                                            min={1}
-                                            max={65535}
-                                            value={values.port}
-                                            onChange={(e) => change({ port: e.target.value })}
-                                            required
-                                        />
-                                    </div>
-                                    {mssql ? (
-                                        <MssqlLogin values={values} change={change} edit={edit} />
-                                    ) : (
-                                        <div className="grid grid-cols-2 gap-2">
+                                        </Group>
+                                        <Group heading="Sign in">
+                                            {mssql ? (
+                                                <MssqlLogin values={values} change={change} edit={edit} checks={checks} />
+                                            ) : (
+                                                <>
+                                                    <Field
+                                                        label="User"
+                                                        {...checks.field('user')}
+                                                        name="user"
+                                                        error={checks.errorOf('user')}
+                                                        value={values.user}
+                                                        onChange={(e) => change({ user: e.target.value })}
+                                                        required
+                                                    />
+                                                    <PasswordField
+                                                        value={values.password}
+                                                        onChange={(e) => change({ password: e.target.value })}
+                                                        placeholder={edit ? 'Unchanged' : undefined}
+                                                    />
+                                                </>
+                                            )}
+                                        </Group>
+                                    </>
+                                ) : (
+                                    <>
+                                        {/* shortcut: typed path, add a native file picker (tauri-plugin-dialog) when another screen needs one too */}
+                                        <Group>
                                             <Field
-                                                label="User"
-                                                name="user"
-                                                value={values.user}
-                                                onChange={(e) => change({ user: e.target.value })}
+                                                label="Database file"
+                                                {...checks.field('path')}
+                                                name="path"
+                                                error={checks.errorOf('path')}
+                                                value={values.path}
+                                                onChange={(e) => change({ path: e.target.value })}
+                                                placeholder="/path/to/database.db"
                                                 required
                                             />
-                                            <Field
-                                                label="Password"
-                                                name="password"
-                                                type="password"
-                                                value={values.password}
-                                                onChange={(e) => change({ password: e.target.value })}
-                                                placeholder={edit ? 'Unchanged' : undefined}
-                                            />
-                                        </div>
-                                    )}
-                                    <DatabaseField
-                                        value={values.database}
-                                        onChange={(database) => change({ database })}
-                                        placeholder={engine.noDatabase}
-                                        request={() => requestOf(engine, values)}
-                                    />
-                                </>
-                            ) : (
-                                <>
-                                    {/* shortcut: typed path, add a native file picker (tauri-plugin-dialog) when another screen needs one too */}
-                                    <Field
-                                        label="Database file"
-                                        name="path"
-                                        value={values.path}
-                                        onChange={(e) => change({ path: e.target.value })}
-                                        placeholder="/path/to/database.db"
-                                        required
-                                    />
-                                    {!edit && (
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            className="justify-self-start"
-                                            onClick={() => {
-                                                onDone();
-                                                useLocal.getState().setCreateOpen(true, true);
-                                            }}
-                                        >
-                                            New database file…
-                                        </Button>
-                                    )}
-                                </>
+                                        </Group>
+                                        {!edit && (
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                className="justify-self-start"
+                                                onClick={() => {
+                                                    onDone();
+                                                    useLocal.getState().setCreateOpen(true, true);
+                                                }}
+                                            >
+                                                New database file…
+                                            </Button>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                            {notice && (
+                                <p role="status" className="px-3 text-fg3">
+                                    {notice}
+                                </p>
                             )}
-                        </div>
-                        {notice && (
-                            <p role="status" className="text-sm text-fg3">
-                                {notice}
-                            </p>
-                        )}
-                        {server && (
-                            <details className="group">
-                                <summary className="flex w-fit list-none items-center gap-1 rounded-md text-fg2 select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-                                    <ChevronRightIcon className="size-3.5 transition-transform ease-spring group-open:rotate-90" aria-hidden />
-                                    Advanced
-                                </summary>
-                                <div className="mt-3 grid gap-3">
-                                    <SwitchRow
-                                        id="connect-show-all"
-                                        label="Show all databases"
-                                        description="List every database on the server, not just this one"
-                                        checked={values.showAll}
-                                        onCheckedChange={(showAll) => change({ showAll })}
+                            {server && (
+                                <details className="group">
+                                    <summary className="flex min-h-(--control) w-fit list-none items-center gap-1 rounded-md px-2 text-fg2 select-none hover:bg-fill hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                                        <ExpandIcon className="size-4 transition-transform ease-spring group-open:rotate-90" aria-hidden />
+                                        Advanced
+                                    </summary>
+                                    <div className="mt-2 grid gap-3">
+                                        <Group heading={mssql ? 'Explorer' : undefined}>
+                                            {!mssql && (
+                                                <SslRows kind={engine.kind === 'postgres' ? 'postgres' : 'mysql'} values={values} change={change} />
+                                            )}
+                                            <GroupRow
+                                                wide
+                                                id="connect-show-all"
+                                                label="Show all databases"
+                                                hint="List every database on the server, not just this one"
+                                            >
+                                                <Switch checked={values.showAll} onCheckedChange={(showAll) => change({ showAll })} />
+                                            </GroupRow>
+                                        </Group>
+                                        {mssql && <MssqlAdvanced values={values} change={change} />}
+                                    </div>
+                                </details>
+                            )}
+                        </TabsContent>
+
+                        <TabsContent value="string" className="grid gap-3">
+                            <Group>
+                                <GroupRow label="String" id="connect-string" error={checks.errorOf('string')}>
+                                    <textarea
+                                        {...checks.field('string')}
+                                        id="connect-string"
+                                        value={text}
+                                        onChange={(e) => {
+                                            setText(e.target.value);
+                                            apply(e.target.value);
+                                        }}
+                                        rows={3}
+                                        placeholder={engine.example}
+                                        autoComplete="off"
+                                        spellCheck={false}
+                                        aria-invalid={!!checks.errorOf('string')}
+                                        aria-describedby={checks.errorOf('string') ? 'connect-string-error' : undefined}
+                                        className="field-box w-full resize-none rounded-md px-2.5 py-1.5 font-mono text-xs break-all outline-none placeholder:text-muted-foreground"
                                     />
-                                    {mssql ? (
-                                        <MssqlAdvanced values={values} change={change} />
-                                    ) : (
-                                        <SslFields kind={engine.kind === 'postgres' ? 'postgres' : 'mysql'} values={values} change={change} />
-                                    )}
-                                </div>
-                            </details>
-                        )}
-                    </TabsContent>
+                                </GroupRow>
+                            </Group>
+                            <div aria-live="polite">
+                                {parsed?.ok && !stringError && <Understood parsed={parsed.value} password={values.password} />}
+                            </div>
+                        </TabsContent>
+                    </Tabs>
+                </div>
 
-                    <TabsContent value="string" className="grid gap-3">
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="connect-string">Connection string</Label>
-                            <textarea
-                                id="connect-string"
-                                value={text}
-                                onChange={(e) => {
-                                    setText(e.target.value);
-                                    apply(e.target.value);
-                                }}
-                                rows={3}
-                                placeholder={engine.example}
-                                autoComplete="off"
-                                spellCheck={false}
-                                aria-invalid={!!stringError && !!text.trim()}
-                                aria-describedby="connect-string-result"
-                                className="w-full resize-none rounded-lg border border-input bg-transparent px-2.5 py-1.5 font-mono text-xs break-all transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 aria-invalid:border-destructive dark:bg-input/30"
-                            />
-                        </div>
-                        <div id="connect-string-result" aria-live="polite">
-                            {stringError
-                                ? text.trim() && <p className="text-sm text-danger">{stringError}</p>
-                                : parsed?.ok && <Understood parsed={parsed.value} password={values.password} />}
-                        </div>
-                    </TabsContent>
-                </Tabs>
-
-                {test && (
-                    <p role={typeof test === 'object' && 'error' in test ? 'alert' : 'status'} className="flex items-start gap-2 text-sm">
-                        {test === 'testing' ? (
-                            <>
-                                <Spinner className="mt-0.5 size-4 text-fg3" />
-                                Testing…
-                            </>
-                        ) : 'ok' in test ? (
-                            <>
-                                <CheckIcon className="mt-0.5 size-4 flex-none text-success" aria-hidden />
-                                Connected. Nothing was saved yet.
-                            </>
-                        ) : (
-                            <>
-                                <CircleAlertIcon className="mt-0.5 size-4 flex-none text-danger" aria-hidden />
-                                <span className="min-w-0 text-danger [overflow-wrap:anywhere]">{test.error}</span>
-                            </>
-                        )}
+                {/* Above the buttons, where a long server message has the dialog's full width */}
+                {test && test !== 'testing' && 'error' in test && (
+                    <p role="alert" className="max-h-24 flex-none overflow-y-auto px-3 text-[13px] wrap-anywhere whitespace-pre-wrap text-danger">
+                        {test.error}
                     </p>
                 )}
-
-                <div className="-mx-4 -mb-4 flex items-center gap-2 border-t border-border-soft px-4 py-3">
-                    <Button type="button" variant="outline" onClick={runTest} disabled={test === 'testing' || !!stringError}>
+                <DialogFooter className="flex-none flex-row items-center pt-0" {...checks.footer}>
+                    <Button type="button" variant="ghost" onClick={runTest} disabled={test === 'testing'}>
                         Test connection
                     </Button>
+                    <p role="status" className="min-w-0 flex-1 text-[13px] text-success">
+                        {test === 'testing' ? (
+                            <span className="flex items-center gap-2 text-fg3">
+                                <Spinner className="size-4" />
+                                Testing…
+                            </span>
+                        ) : (
+                            test && 'ok' in test && 'Connected. Nothing was saved yet.'
+                        )}
+                    </p>
                     <DialogClose asChild>
-                        <Button type="button" variant="ghost" className="ml-auto">
+                        <Button type="button" variant="ghost">
                             Cancel
                         </Button>
                     </DialogClose>
                     <Button type="submit" disabled={pending}>
                         {pending ? 'Connecting…' : edit ? 'Save' : 'Connect'}
                     </Button>
-                </div>
+                </DialogFooter>
             </form>
         </Enter>
     );
@@ -871,8 +929,8 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
 
 type ConnectDialogProps =
     | { children: ReactNode; edit?: never; open?: never; onOpenChange?: never }
-    /** Edits a saved connection in place; the caller opens it (e.g. from a context menu) */
-    | { children?: never; edit: SavedConnection; open: boolean; onOpenChange: (open: boolean) => void };
+    /** The caller opens it (e.g. from a menu): a new connection, or `edit` to change a saved one in place */
+    | { children?: never; edit?: SavedConnection; open: boolean; onOpenChange: (open: boolean) => void };
 
 /**
  * Wraps any trigger (children) so every "Connect" entry point opens the same dialog: pick a
@@ -902,7 +960,7 @@ export function ConnectDialog({ children, edit, ...controlled }: ConnectDialogPr
         <Dialog open={open} onOpenChange={onOpenChange}>
             {children && <DialogTrigger asChild>{children}</DialogTrigger>}
             {/* The form is wide enough for a full Azure or Fabric host; picking an engine stays compact */}
-            <DialogContent className={cn('max-h-[calc(100%-2rem)] overflow-y-auto', edit || picked ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
+            <DialogContent className={`flex max-h-[calc(100%-2rem)] flex-col ${edit || picked ? 'sm:max-w-lg' : 'sm:max-w-md'}`}>
                 {edit ? (
                     <ConnectForm initial={edit.config.kind} edit={edit} onDone={() => onOpenChange(false)} />
                 ) : picked ? (

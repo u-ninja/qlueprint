@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { Search } from 'lucide-react';
+import { SearchIcon } from '@/lib/icons';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
 import { useConnections } from '@/stores/connections';
 import { useQuery } from '@/stores/query';
+import { showConnection } from '@/stores/shown';
 import { inShownWorkspace, useUi } from '@/stores/ui';
+import { databaseOf } from '@/lib/engines';
 import { cn, isMac, shortcutLabel } from '@/lib/utils';
 import { menus, type Actions } from './menu';
 
@@ -15,7 +17,7 @@ const LIMIT = 12;
 
 /**
  * The commands on offer: every menu action that's built (grouped by its menu), then each open
- * connection's tables to open, and the shown workspace's connections to use or connect.
+ * connection's tables to open, and the shown workspace's connections to show (connecting them if needed).
  */
 function useCommands(actions: Actions): Command[] {
     const connections = useConnections((s) => s.connections);
@@ -35,23 +37,23 @@ function useCommands(actions: Actions): Command[] {
                     out.push({ group: menu.label, label: item.label, keys: 'keys' in item ? item.keys : undefined, run });
                 }
             }
-        const { openTable, setConnectionId } = useQuery.getState();
+        const { openTable } = useQuery.getState();
         for (const c of connections) {
             if (!inShownWorkspace(c.savedId)) continue;
-            out.push({ group: 'Connect', label: `Use ${c.label}`, run: () => setConnectionId(c.id) });
+            out.push({ group: 'Connect', label: `Show ${c.label}`, run: () => showConnection(c.savedId) });
             for (const s of c.schemas)
                 for (const t of s.tables)
                     out.push({
                         group: 'Table',
                         label: `Open ${s.name}.${t.name}`,
                         // MySQL's schemas are its databases
-                        run: () => void openTable(c.id, c.kind === 'mysql' ? s.name : c.database, s.name, t.name),
+                        run: () => void openTable(c.id, databaseOf(c.kind, c.database, s.name), s.name, t.name),
                     });
         }
         const openIds = new Set(connections.map((c) => c.savedId));
         for (const entry of saved)
             if (!openIds.has(entry.id) && inShownWorkspace(entry.id))
-                out.push({ group: 'Connect', label: `Connect ${entry.label}`, run: () => void useConnections.getState().open(entry.id) });
+                out.push({ group: 'Connect', label: `Connect ${entry.label}`, run: () => showConnection(entry.id) });
         return out;
     }, [actions, connections, saved, open]);
 }
@@ -66,7 +68,7 @@ function score(text: string, query: string) {
     return i === query.length ? 1 : 0;
 }
 
-/** ⌘K or ⌘⇧P: run any command, open a table or switch connection by typing a few letters */
+/** ⌘K or ⌘⇧P: run any command, open a table or show a connection by typing a few letters */
 export function CommandPalette({ actions }: { actions: Actions }) {
     const open = useUi((s) => s.paletteOpen);
     const setOpen = useUi((s) => s.setPaletteOpen);
@@ -135,7 +137,7 @@ export function CommandPalette({ actions }: { actions: Actions }) {
             >
                 <DialogTitle className="sr-only">Command palette</DialogTitle>
                 <div className="flex h-12 items-center gap-2.5 border-b border-border-soft px-3.5">
-                    <Search className="size-4 flex-none text-fg3" aria-hidden />
+                    <SearchIcon className="size-4 flex-none text-fg3" aria-hidden />
                     <input
                         autoFocus
                         value={query}
@@ -165,7 +167,7 @@ export function CommandPalette({ actions }: { actions: Actions }) {
                             aria-selected={i === current}
                             onMouseEnter={() => setIndex(i)}
                             onClick={() => run(c)}
-                            className={cn('flex h-[34px] items-center gap-2.5 rounded-md px-2.5 text-[14px]', i === current && 'bg-muted')}
+                            className={cn('flex h-(--control) items-center gap-2.5 rounded-md px-2.5 text-[14px]', i === current && 'bg-muted')}
                         >
                             <span className="w-[58px] flex-none text-xs text-fg3">{c.group}</span>
                             <span className="min-w-0 flex-1 truncate text-foreground">{c.label}</span>

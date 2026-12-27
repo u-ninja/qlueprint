@@ -1,5 +1,5 @@
 import { memo, useDeferredValue, useId, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, CircleAlert, CircleSlash, Pencil, Search, Undo2, X } from 'lucide-react';
+import { CheckIcon, ExpandIcon, ProblemIcon, NullIcon, EditIcon, SearchIcon, UndoIcon, CloseIcon } from '@/lib/icons';
 import { useShallow } from 'zustand/react/shallow';
 import {
     AlertDialog,
@@ -12,13 +12,14 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
+import { Button, iconButton } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { EngineLogo } from '@/components/shell/engine-logos';
 import { useConnections } from '@/stores/connections';
 import { editCount, totalEdits, useQuery, type RowEdit, type TableTab } from '@/stores/query';
 import { useUi } from '@/stores/ui';
 import { pendingTargets, useSchemaEdit } from '@/stores/schema-edit';
+import { cellText } from '@/lib/cell-field';
 import { targetKey } from '@/lib/schema-graph';
 import { SchemaChanges } from '@/components/diagram/SchemaChanges';
 import { useEnter } from '@/lib/spring';
@@ -26,8 +27,6 @@ import { cn, count, saveShortcut } from '@/lib/utils';
 import { CellEditor, NullMark, type CellField } from './CellEditor';
 import { useTableEditing } from './ResultsPanel';
 
-const icon =
-    'grid size-6 flex-none place-items-center rounded text-fg3 outline-none transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
 // Hidden until the change is hovered or holds focus, so a keyboard user still reaches every action
 const reveal = 'opacity-0 transition-opacity group-hover/change:opacity-100 group-focus-within/change:opacity-100 [@media(hover:none)]:opacity-100';
 
@@ -73,7 +72,7 @@ function DiscardButton({
     return (
         <AlertDialog>
             <AlertDialogTrigger asChild>
-                <Button variant="ghost" size="xs" disabled={disabled} aria-label={title.replace(/\?$/, '')}>
+                <Button variant="ghost" disabled={disabled} aria-label={title.replace(/\?$/, '')}>
                     {label}
                 </Button>
             </AlertDialogTrigger>
@@ -84,7 +83,7 @@ function DiscardButton({
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Keep editing</AlertDialogCancel>
-                    <AlertDialogAction variant="destructive" onClick={onConfirm}>
+                    <AlertDialogAction variant="destructive-solid" onClick={onConfirm}>
                         Discard changes
                     </AlertDialogAction>
                 </AlertDialogFooter>
@@ -121,7 +120,7 @@ function ChangeLine({
                 type="button"
                 onClick={() => showTab(tabId, { row: rowKey, column })}
                 title={`Show ${column} in the grid`}
-                className="truncate rounded text-left text-xs leading-5 text-fg3 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
+                className="truncate rounded-sm text-left text-xs leading-5 text-fg3 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
             >
                 {column}
             </button>
@@ -130,7 +129,7 @@ function ChangeLine({
                 {row.op !== 'insert' && (
                     <del title={from ?? 'NULL'} className="block truncate font-data text-fg4 decoration-pencil">
                         <span className="sr-only">was </span>
-                        <Value value={from} />
+                        <Value value={cellText(from, field?.options)} />
                     </del>
                 )}
                 {editing && field ? (
@@ -141,7 +140,7 @@ function ChangeLine({
                             setEditing(false);
                             if (value !== undefined) set(value);
                         }}
-                        className="h-5 w-full min-w-0 rounded bg-elev px-1 text-foreground ring-1 ring-primary outline-none"
+                        className="h-5 w-full min-w-0 rounded-sm bg-elev px-1 text-foreground ring-1 ring-ring outline-none"
                     />
                 ) : (
                     <ins className="flex min-w-0 items-center gap-1.5 font-data text-pencil-text no-underline">
@@ -153,22 +152,22 @@ function ChangeLine({
                             disabled={!canEdit}
                             onClick={() => setEditing(true)}
                             title={to ?? 'NULL'}
-                            className="min-w-0 truncate rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/70 enabled:hover:bg-hover"
+                            className="min-w-0 truncate rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/70 enabled:hover:bg-hover"
                         >
-                            <Value value={to} />
+                            <Value value={cellText(to, field?.options)} />
                         </button>
                     </ins>
                 )}
             </div>
             <div className={cn('flex items-center', reveal)}>
                 {canEdit && (
-                    <button type="button" onClick={() => setEditing(true)} aria-label={`Edit ${column}`} title="Edit" className={icon}>
-                        <Pencil className="size-3.5" aria-hidden />
+                    <button type="button" onClick={() => setEditing(true)} aria-label={`Edit ${column}`} title="Edit" className={iconButton}>
+                        <EditIcon className="size-3.5" aria-hidden />
                     </button>
                 )}
                 {canEdit && to !== null && field.nullable && (
-                    <button type="button" onClick={() => set(null)} aria-label={`Set ${column} to NULL`} title="Set to NULL" className={icon}>
-                        <CircleSlash className="size-3.5" aria-hidden />
+                    <button type="button" onClick={() => set(null)} aria-label={`Set ${column} to NULL`} title="Set to NULL" className={iconButton}>
+                        <NullIcon className="size-3.5" aria-hidden />
                     </button>
                 )}
                 <button
@@ -177,9 +176,9 @@ function ChangeLine({
                     onClick={() => set(from)}
                     aria-label={`Revert ${column}`}
                     title={`Revert ${column}`}
-                    className={cn(icon, 'disabled:opacity-40')}
+                    className={cn(iconButton, 'disabled:opacity-40')}
                 >
-                    <Undo2 className="size-3.5" aria-hidden />
+                    <UndoIcon className="size-3.5" aria-hidden />
                 </button>
             </div>
         </li>
@@ -215,13 +214,13 @@ const RowCard = memo(function RowCard({
     const revertRow = () => useQuery.getState().revertRow(tabId, rowKey);
 
     return (
-        <li ref={ref} className="border-t border-border-soft px-3 py-2">
+        <li ref={ref} className="px-3.5 py-2">
             <div className="flex items-center gap-2">
                 <button
                     type="button"
                     onClick={() => showTab(tabId, { row: rowKey, column: columns[0] ?? '' })}
                     title="Show this row in the grid"
-                    className="min-w-0 truncate rounded text-xs text-fg2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
+                    className="min-w-0 truncate rounded-sm text-xs text-fg2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
                 >
                     {key}
                 </button>
@@ -231,9 +230,9 @@ const RowCard = memo(function RowCard({
                     onClick={revertRow}
                     aria-label={`Revert every change to ${key}`}
                     title="Revert this row"
-                    className={cn(icon, 'ml-auto disabled:opacity-40')}
+                    className={cn(iconButton, 'ml-auto disabled:opacity-40')}
                 >
-                    <Undo2 className="size-3.5" aria-hidden />
+                    <UndoIcon className="size-3.5" aria-hidden />
                 </button>
             </div>
             <ul>
@@ -279,7 +278,7 @@ function TableChanges({ tab, shown, busy, filtering }: { tab: TableTab; shown: S
     const where = [tab.database !== tab.schema && tab.database, tab.schema, connection?.label].filter(Boolean).join(' · ');
 
     return (
-        <section ref={ref} aria-label={`Changes to ${tab.table}`} className="border-b border-border-soft">
+        <section ref={ref} aria-label={`Changes to ${tab.table}`} className="pb-3">
             <header className="flex items-center gap-1 py-2 pr-2 pl-2">
                 <button
                     type="button"
@@ -288,15 +287,15 @@ function TableChanges({ tab, shown, busy, filtering }: { tab: TableTab; shown: S
                     aria-expanded={open}
                     aria-controls={listId}
                     aria-label={`${open ? 'Collapse' : 'Expand'} ${tab.table}`}
-                    className={cn(icon, 'disabled:opacity-40')}
+                    className={cn(iconButton, 'disabled:opacity-40')}
                 >
-                    <ChevronRight className={cn('size-3.5 transition-transform ease-spring', open && 'rotate-90')} aria-hidden />
+                    <ExpandIcon className={cn('size-3.5 transition-transform ease-spring', open && 'rotate-90')} aria-hidden />
                 </button>
                 <button
                     type="button"
                     onClick={() => showTab(tab.id)}
                     title={`Show ${tab.schema}.${tab.table}`}
-                    className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/70"
+                    className="flex min-h-6 min-w-0 flex-1 items-center gap-2 rounded-sm px-1 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/70"
                 >
                     {connection && <EngineLogo id={connection.kind} className="size-4 flex-none" />}
                     <span className="min-w-0">
@@ -316,8 +315,7 @@ function TableChanges({ tab, shown, busy, filtering }: { tab: TableTab; shown: S
                 />
                 {/* Secondary: Save all in the footer is the panel's one accent */}
                 <Button
-                    size="xs"
-                    variant="secondary"
+                    variant="ghost"
                     disabled={disabled}
                     onClick={() => void useQuery.getState().saveEdits(tab.id)}
                     aria-label={`Save ${count(n, 'change')} to ${tab.table}`}
@@ -328,7 +326,7 @@ function TableChanges({ tab, shown, busy, filtering }: { tab: TableTab; shown: S
 
             {tab.editsError && (
                 <div role="alert" className="mx-3 mb-2 flex gap-2 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-xs">
-                    <CircleAlert className="mt-0.5 size-3.5 flex-none text-danger" aria-hidden />
+                    <ProblemIcon className="mt-0.5 size-3.5 flex-none text-danger" aria-hidden />
                     <div className="min-w-0">
                         <p className="text-foreground wrap-anywhere">{tab.editsError}</p>
                         <p className="mt-1 text-fg3">Nothing was written and your changes are still here. Fix them, then save again.</p>
@@ -351,7 +349,7 @@ function TableChanges({ tab, shown, busy, filtering }: { tab: TableTab; shown: S
                         />
                     ))}
                     {shown.length > SHOWN_ROWS && (
-                        <li className="border-t border-border-soft px-3 py-2 text-xs text-fg3">
+                        <li className="px-3.5 py-2 text-xs text-fg3">
                             and {count(shown.length - SHOWN_ROWS, 'more row')}, saved or discarded with the rest
                         </li>
                     )}
@@ -361,7 +359,7 @@ function TableChanges({ tab, shown, busy, filtering }: { tab: TableTab; shown: S
     );
 }
 
-type Report = { results: { name: string; error: string | null }[]; edits: TableTab['edits'][] };
+type Report = { results: { name: string; saved: boolean }[]; edits: TableTab['edits'][] };
 
 /** Every table tab's unsaved edits, grouped by table in tab order. Takes the inspector's place on the right */
 export function ChangesPanel() {
@@ -391,7 +389,7 @@ export function ChangesPanel() {
         for (const [i, t] of tabs.entries()) {
             setSaving({ name: t.table, at: i + 1, of: tabs.length });
             const ok = await useQuery.getState().saveEdits(t.id);
-            out.push({ name: t.table, error: ok ? null : (useQuery.getState().tables.find((x) => x.id === t.id)?.editsError ?? 'Not saved') });
+            out.push({ name: t.table, saved: ok });
         }
         setSaving(null);
         const left = useQuery.getState().tables.filter((t) => editCount(t) > 0);
@@ -399,8 +397,8 @@ export function ChangesPanel() {
     }
 
     return (
-        <aside aria-label="Unsaved changes" className="flex h-full flex-col bg-panel">
-            <header className="flex h-10 flex-none items-center gap-2 border-b border-border-soft pr-2 pl-3.5">
+        <aside aria-label="Unsaved changes" className="flex h-full flex-col">
+            <header className="flex h-10 flex-none items-center gap-2 pr-2 pl-3.5">
                 <h2 className="font-semibold">Changes</h2>
                 {total > 0 && (
                     <span className="truncate text-xs text-fg3">
@@ -412,16 +410,16 @@ export function ChangesPanel() {
                     onClick={() => setChangesOpen(false)}
                     aria-label="Close changes panel"
                     title="Close"
-                    className={cn(icon, 'ml-auto')}
+                    className={cn(iconButton, 'ml-auto size-(--control)')}
                 >
-                    <X className="size-3.5" aria-hidden />
+                    <CloseIcon className="size-4" aria-hidden />
                 </button>
             </header>
 
             {total >= FILTER_AT && (
-                <div className="flex-none border-b border-border-soft p-2">
-                    <label className="flex h-7 items-center gap-2 rounded-md bg-elev px-2 text-xs ring-1 ring-border-soft focus-within:ring-2 focus-within:ring-ring/70">
-                        <Search className="size-3.5 flex-none text-fg4" aria-hidden />
+                <div className="flex-none px-3.5 pb-2">
+                    <label className="field-box flex h-(--control) items-center gap-2 rounded-md px-2 text-xs">
+                        <SearchIcon className="size-4 flex-none text-fg4" aria-hidden />
                         <input
                             type="search"
                             value={filter}
@@ -444,8 +442,8 @@ export function ChangesPanel() {
 
             <div className="min-h-0 flex-1 overflow-auto">
                 {pending.map((t) => (
-                    <div key={targetKey(t)} className="border-b border-border-soft">
-                        <SchemaChanges target={t} />
+                    <div key={targetKey(t)} className="pb-3">
+                        <SchemaChanges target={t} primary={total === 0} />
                     </div>
                 ))}
                 {tabs.length === 0 ? (
@@ -471,7 +469,7 @@ export function ChangesPanel() {
             </div>
 
             {(total > 0 || results) && (
-                <footer className="flex flex-none flex-col gap-2 border-t border-border-soft p-3">
+                <footer className="flex flex-none flex-col gap-2 px-3.5 py-3">
                     <div aria-live="polite" className="empty:hidden">
                         {saving ? (
                             <p className="text-xs text-fg3">
@@ -481,16 +479,16 @@ export function ChangesPanel() {
                         ) : (
                             results && (
                                 <ul className="flex flex-col gap-1 text-xs">
-                                    {results.map(({ name, error }, i) => (
+                                    {results.map(({ name, saved }, i) => (
                                         <li key={i} className="flex items-start gap-1.5">
-                                            {error ? (
-                                                <CircleAlert className="mt-0.5 size-3.5 flex-none text-danger" aria-hidden />
+                                            {!saved ? (
+                                                <ProblemIcon className="mt-0.5 size-3.5 flex-none text-danger" aria-hidden />
                                             ) : (
-                                                <Check className="mt-0.5 size-3.5 flex-none text-success" aria-hidden />
+                                                <CheckIcon className="mt-0.5 size-3.5 flex-none text-success" aria-hidden />
                                             )}
                                             <span className="min-w-0 wrap-anywhere">
                                                 <span className="text-fg2">{name}</span>{' '}
-                                                <span className={error ? 'text-danger' : 'text-fg3'}>{error ? `not saved: ${error}` : 'saved'}</span>
+                                                <span className={saved ? 'text-fg3' : 'text-danger'}>{saved ? 'saved' : 'not saved'}</span>
                                             </span>
                                         </li>
                                     ))}
@@ -499,8 +497,8 @@ export function ChangesPanel() {
                         )}
                     </div>
                     {total > 0 && (
-                        <div className="flex items-center gap-2">
-                            <p className="min-w-0 flex-1 text-xs text-fg4">Each table saves in its own transaction</p>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                            <p className="min-w-0 flex-1 basis-full text-xs text-fg3">Each table saves in its own transaction</p>
                             <DiscardButton
                                 label="Discard all"
                                 title={`Discard all ${count(total, 'change')}?`}
@@ -512,7 +510,7 @@ export function ChangesPanel() {
                                     setReport(null);
                                 }}
                             />
-                            <Button size="sm" disabled={saving !== null} onClick={() => void saveAll()}>
+                            <Button disabled={saving !== null} onClick={() => void saveAll()}>
                                 {saving ? 'Saving…' : `Save all ${count(total, 'change')}`}
                             </Button>
                         </div>

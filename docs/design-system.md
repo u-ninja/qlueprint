@@ -1,93 +1,47 @@
 # QluePrint design system
 
-The design is **Solid and dashed**: solid is in the database, dashed is not applied yet. It rolls out in steps ([design and rollout order](design/blueprint/README.md)), and this file describes what is in the app today: **step 1, colours, type, font settings and mouse cursors**. Dashed edges, the layout without the icon rail, and the new grid and graph are still to come. The sources of truth are `apps/desktop/src/index.css` (tokens), `apps/desktop/src/components/ui/` (components), `apps/desktop/src/lib/spring.tsx` (motion) and the prototype in `docs/design/blueprint`. The product spec's §4 sets the intent.
+The look is **Quiet** ([design/quiet](design/quiet/README.md): rules, colours, radii and two mock-ups). The idea underneath is **Solid and dashed** ([design/blueprint](design/blueprint/README.md)): solid is in the database, dashed is not applied yet; its dashed edges and new grid and graph are still to come. Quiet's foundation (tokens, components, forms) is in; applying it to the window, dialogs, settings and history is in progress. The sources of truth are `apps/desktop/src/index.css` (tokens), `apps/desktop/src/components/ui/` (components) and `apps/desktop/src/lib/spring.tsx` (motion).
 
 ## Principles
 
-- **Quiet chrome, rich content.** Backgrounds, borders and text are drafting-film grey in light and Prussian blue in dark. Colour appears where it means something: the primary action, a selection, a status, syntax.
-- **One accent.** Blueprint blue marks the primary action, the current selection and focus. Status colours (success, danger, info) only carry meaning.
-- **Amber means not applied yet**, and nothing else.
-- **Dense, aligned, calm.** Small type, tight rows, everything on a 4 px rhythm, nothing that glows, pulses or bounces for decoration.
-- **Both themes are first class.** Every token has a dark and a light value; dark is the default.
-- **Keyboard and accessibility built in.** Visible focus rings, real labels, reduced motion honoured everywhere.
+- **Structure by tone, not lines.** One grey shell, the work on one sheet. Lines only between table rows, between group rows and beside a side panel: a line everywhere says nothing.
+- **One solid blue button per area.** Every other command is plain text or an icon, with no fill or border until pointed at, so the next step is obvious.
+- **A grey shape holds a value.** Fields and lists are grey and borderless; a button at rest is never grey, so the two can't be confused.
+- **Amber means not applied yet**, and nothing else. Status colours only carry meaning.
+- **Shadows only on what floats.** Nothing glows, pulses or bounces for decoration.
+- **Both themes are first class.** Dark is the default.
 
 ## Colour
 
-The theme is set as `data-theme` on `<html>` (`light`, `dark`, or `system`, which follows the OS). Use the Tailwind names (`bg-surface`, `text-fg3`, `border-border-soft`…), never raw values.
-
-### Surfaces
+The theme is `data-theme` on `<html>` (`light`, `dark`, or `system`). Use the Tailwind names (`bg-sheet`, `text-fg3`, `border-line`…), never raw values.
 
 | Token | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `--bg` | `#0b1c3a` | `#f2f5f6` | App background |
-| `--chrome` | `#0b1c3a` | `#f2f5f6` | Top bar, rail |
-| `--panel` | `#0b1c3a` | `#f2f5f6` | Sidebar, inspector |
-| `--editor-bg` | `#0f2347` | `#ffffff` | SQL editor |
-| `--surface` | `#0f2347` | `#ffffff` | Results, cards |
-| `--elev` | `#0f2347` | `#ffffff` | Popovers, menus, dialogs |
-| `--muted` | `#1a3058` | `#e8eef1` | Quiet fills, ghost-button hover |
-| `--hover` | `rgb(143 179 232 / 0.09)` | `rgb(20 33 61 / 0.05)` | Row and item hover |
-| `--header-bg` | `#0b1c3a` | `#f2f5f6` | Grid header |
+| `--shell` | `#111316` | `#eceef1` | Window ground: top bar, side panels, status bar |
+| `--sheet` | `#1a1c20` | `#ffffff` | The work: editor, grid, pages |
+| `--elev` | `#24272c` | `#ffffff` | Menus, popovers, dialogs |
+| `--well` | `#131518` | `#ffffff` | The field being typed in |
+| `--fill` | white 6.5% | ink 6% | Fields, groups, hover |
+| `--fill-strong` | white 12% | ink 11% | Pointed-at field, pressed, scrollbar |
+| `--line` | white 7% | ink 8% | The few separators |
+| `--edge-control` | white 42% | ink 55% | Unchecked controls; stronger outlines (3:1) |
+| `--fg` | `#e9ebee` | `#181d29` | Primary text |
+| `--fg2` | `#b3b8c1` | `#4b5363` | Labels, plain buttons |
+| `--fg3` | `#999fac` | `#586070` | Hints, meta, placeholders, NULL |
+| `--primary` | `#3a68cc` | `#173f9e` | The main button, checked controls (white text) |
+| `--primary-text` | `#9dbcf0` | `#173f9e` | Links, focus, keys |
+| `--primary-soft` | `#26324a` | `#e6ecf9` | Selection |
+| `--success` | `#8fd3a8` | `#23683f` | Connected, saved |
+| `--danger` | `#ff9a8f` | `#b3261e` | Errors, destructive text (`--danger-soft` behind) |
+| `--danger-solid` | `#c9372c` | `#b3261e` | Only the final confirm |
+| `--info` | `#7fd0e8` | `#0a6280` | Notices, connecting, find matches |
+| `--pencil` | `#e3a22c` | `#b8770a` | Proposed: lines and dots |
+| `--pencil-text` | `#f0be62` | `#7d4e00` | Proposed values |
+| `--pencil-soft` | `#2f2819` | `#fdf5e4` | The fill behind them |
 
-### Lines
+SQL syntax (`--syn-kw/fn/str/num/com`) follows the same themes; Monaco reads the tokens through `src/lib/monaco.ts`. `--accent` is shadcn's name for the hover fill, not the design's accent.
 
-| Token | Dark | Light | Use |
-| --- | --- | --- | --- |
-| `--border` | `#46669c` | `#a3b2c3` | Strong dividers, menus |
-| `--input` | `#5b7cb5` | `#7b8ba6` | Edges of fields and unchecked controls |
-| `--border-soft` | `#223b67` | `#d5dee5` | Section dividers, bars |
-
-### Text: four roles
-
-| Token | Dark | Light | Use |
-| --- | --- | --- | --- |
-| `--fg` | `#e8eef8` | `#14213d` | Primary text |
-| `--fg2` | `#b6c5de` | `#3f4c68` | Secondary text, values |
-| `--fg3` | `#9eb0d0` | `#4f5b76` | Labels, icons, hints |
-| `--fg4` | `#90a3c4` | `#59657f` | Counts, meta, placeholders, NULL |
-
-### Accent
-
-| Token | Dark | Light | Use |
-| --- | --- | --- | --- |
-| `--primary` | `#8fb3e8` | `#173f9e` | Primary button, selection, active tab |
-| `--primary-fg` | `#0b1c3a` | `#ffffff` | Text on primary |
-| `--primary-soft` | `#1d386a` | `#e3eaf8` | Selected row background |
-| `--primary-text` | `#8fb3e8` | `#173f9e` | Accent used as text |
-| `--focus` | `#8fb3e8` | `#173f9e` | Focus ring |
-| `--sel` | `#1d386a` | `#e3eaf8` | Text and cell selection |
-
-### Status
-
-Danger and info also have a `-soft` background.
-
-| Token | Dark | Light | Means |
-| --- | --- | --- | --- |
-| `--success` | `#8fd3a8` | `#23683f` | Connected, saved, OK |
-| `--danger` | `#ff9a8f` | `#b3261e` | Errors, destructive actions |
-| `--info` | `#7fd0e8` | `#0a6280` | Neutral notices, connecting, find matches |
-
-### Proposed changes
-
-Staged edits, new rows, and tables or columns not created yet. Deleted rows are struck through in `--pencil`.
-
-| Token | Dark | Light | Use |
-| --- | --- | --- | --- |
-| `--pencil` | `#e3a22c` | `#b8770a` | Lines and dots |
-| `--pencil-text` | `#f0be62` | `#835200` | Proposed values |
-| `--pencil-soft` | `rgb(227 162 44 / 0.1)` | `#fdf6e6` | The fill behind them |
-
-### SQL syntax
-
-| Token | Dark | Light |
-| --- | --- | --- |
-| `--syn-kw` keyword | `#8fb3e8` | `#173f9e` |
-| `--syn-fn` function | `#d3a8ee` | `#6b2f8a` |
-| `--syn-str` string | `#8fd3a8` | `#23683f` |
-| `--syn-num` number | `#5fd0dc` | `#0a6a78` |
-| `--syn-com` comment | `#90a3c4` | `#59657f` |
-
-Monaco reads these through `src/lib/monaco.ts`.
+**Stronger outlines** (`useUi` `strongOutlines`, off by default; also on under `prefers-contrast: more`) sets `data-outlines` on `<html>`, which gives `--edge` a colour: fields, groups, plain buttons and floating surfaces then have edges of at least 3:1. A new grey surface should draw `inset 0 0 0 1px var(--edge)` (`inset-ring-1 inset-ring-edge`).
 
 ## Typography
 
@@ -118,23 +72,32 @@ Sizes, smallest to largest, as used:
 
 Everything sits on a 4 px grid (2 px nudges inside small controls).
 
+**One control height: 28 px** (`--control`, used as `h-(--control)` / `size-(--control)`): buttons, fields, selects and their search box, date fields, segmented tabs, list and menu rows, toolbar and top-bar controls, calendar days. A new control uses it; don’t set another height.
+
 | Element | Height | Notes |
 | --- | --- | --- |
-| Top bar | 44 px (`h-11`) | Logo, workspace switcher, Changes, theme switch |
+| Control | 28 px | `Button` has two sizes: `default` and `icon` (square) |
+| Button inside a row or field | 24 px (`size-6`) | More, close a tab, clear a field. Never smaller (WCAG 2.5.8) |
+| Top bar | 44 px (`h-11`) | Logo, sidebar button, workspace, connection, database, search, Changes, theme switch |
 | Tab strip | 36 px (`h-9`) | Query and table tabs |
 | Panel header | 40 px (`h-10`) | Results / Messages / Plan, WHERE bar |
-| Button, default | 32 px (`h-8`) | `sm` 28 px, `xs` 24 px, `lg` 36 px, icon 32 px |
-| Tree row, menu item | 28–32 px (`h-7`, `h-8`) | Explorer, workspace menu |
 | Grid row | 28 px | Results grid |
 
-- Padding follows density: 12–14 px in bars and panels, 16 px in dialogs and popovers' content.
+Two-line rows, engine cards and structural bars keep their own heights; the controls in them are 28 px, centred. Text in controls is 14 px; button icons are 16 px (14 px in dense rows and bars). The `cn` merge doesn’t know a custom spacing name, so the token is written `h-(--control)`, which it does merge.
+
+- Padding follows density: 12–14 px in bars and panels, 20 px in dialogs.
 - Space inside a group is smaller than space between groups.
 
 ## Shape and depth
 
-- `--radius` is 0.5 rem (8 px). Controls use `rounded-md`, popovers and dialogs `rounded-lg`/`rounded-xl`, status dots and toggles `rounded-full`.
-- Nested radius: an inner radius is the outer minus the padding between them, never under 4 px.
-- Depth comes from surface steps and hairline borders. `.surface-float` is only for floating layers (menus, popovers, dialogs): a soft blue-tinted shadow (`--shade`) plus a 1 px ring. Nothing glows.
+- Radii: small parts 6 px (`rounded-sm`), controls 9 (`rounded-md`), groups, menus and popovers 12 (`rounded-lg`), the sheet 14 (`rounded-sheet`), dialogs 18 (`rounded-xl`). Always a token: only tokens scale with the corner shape.
+- **Continuous corners.** Where the web view supports `corner-shape` (Chromium: Windows), corners are `superellipse(1.7)` and the radius tokens are multiplied by 1.528 (`--smooth`), as Apple's corner does. Elsewhere (WebKit: macOS, Linux) corners are circular at the smaller radius. `rounded-full`, React Flow handles and Monaco stay `round`.
+- Controls are flat. Shadows are only on `.surface-float` (menus, popovers, lists, dialogs, palette).
+
+## Nothing drawn by the OS
+
+- **Scrollbars**: a thin rounded thumb (`--fill-strong`, `--fg3` while dragged) on a transparent track, 10 px to grab; Monaco’s match. Set with `::-webkit-scrollbar`; don’t add `scrollbar-width` or `scrollbar-color`, which turn those rules off in Chromium.
+- **Fields**: no number spin buttons (arrow keys step), no picker icon on time fields, our own cross in search fields. Use `DatePicker`, never `<input type="date">`; `Select` or `SearchSelect`, never `<select>`; `Checkbox`, never `<input type="checkbox">`.
 
 ## Iconography
 
@@ -155,7 +118,7 @@ Physically based springs (`src/lib/spring.tsx`), chosen in View › Motion:
 - `--spring-ease` is rewritten at runtime as a `linear()` curve traced from the chosen spring, so CSS transitions follow it too.
 - Off, or the OS asking for reduced motion, sets `data-motion="off"`; the `motion-reduce:` variant then stops animations.
 - Animate only colour, opacity and transform, named explicitly (`transition-colors`, `transition-[transform,opacity]`). Never `transition-all`, never animate layout.
-- Hover is a quick colour or surface change; a press is a tiny scale-down (`active:scale-97`); menus fade and rise a few pixels.
+- Hover is a quick colour or surface change; a press is a stronger tone (only the Changes button also scales down, `active:scale-97`); menus fade and rise a few pixels.
 
 ## Mouse cursor
 
@@ -163,16 +126,43 @@ The cursor says what a click or drag will do; the table is in [the design](desig
 
 ## Components
 
-Built on shadcn/ui and Radix, restyled with the tokens above (`src/components/ui/`):
+Built on shadcn/ui and Radix, restyled with the tokens (`src/components/ui/`):
 
-`AlertDialog` · `Button` (default, outline, secondary, ghost, destructive, link) · `Calendar` · `ContextMenu` (with submenus and a destructive item) · `Dialog` · `Input` · `Kbd` · `Label` · `Menubar` · `Popover` · `Resizable` · `Select` · `Separator` · `Switch` · `Tabs` (line variant) · `Spinner` and `Skeleton` (`loading.tsx`).
+`AlertDialog` · `Button` · `Calendar` · `Checkbox` · `ContextMenu` · `DatePicker` · `Dialog` · `Group` · `Input` · `Kbd` · `Label` · `Menubar` · `Popover` · `Resizable` · `SearchSelect` · `Select` · `Separator` · `Switch` · `Tabs` · `Spinner` and `Skeleton` (`loading.tsx`).
+
+- **Button** variants: `default` (the one solid button), `ghost` (everything else, icons included), `destructive` (red text), `destructive-solid` (the final confirm only), `link`.
+- **Fields** share the `field-box` class: grey, fill on hover, sheet colour with an accent edge and soft ring when focused, red edge when `aria-invalid`, bare inside a group.
+- **Tabs**: a soft fill slides to the active tab; no underline or ticks.
+
+### Forms
+
+Forms are grouped rows (`group.tsx`): label left, value right, rows at least 36 px.
+
+```tsx
+<Group heading="Server">
+    <GroupRow label="Host" error={errors.host}>
+        <Input value={host} onChange={…} />
+        <GroupInline label="Port">
+            <Input value={port} onChange={…} />
+        </GroupInline>
+    </GroupRow>
+    <GroupRow wide label="Encrypt" hint="On for Azure SQL">
+        <Switch checked={encrypt} onCheckedChange={…} />
+    </GroupRow>
+    <GroupCheck checked={all} onCheckedChange={…}>Show all databases</GroupCheck>
+</Group>
+```
+
+- A row gives its control the `id`, `aria-describedby` and `aria-invalid` (`lib/row-control.ts`; `Input`, `SelectTrigger`, `SearchSelect` and `Switch` read it). One control per row or `GroupInline`; anything else needs its own `id`.
+- Errors stay with their field, under the value. Don't let a message appearing on blur move the footer button before the click lands.
+- Add a heading only when a form has more than one group.
 
 ## Patterns
 
 - **Status dot** (`StatusDot`): 6 px — success when open, info when connecting, danger when failed, `fg4` when closed. On a connection it sits on the engine logo's corner.
 - **Spinner**: a 12-spoke, macOS-style activity indicator in the text colour, for work in progress (connecting).
 - **Skeletons**: placeholder bars the shape of the coming content (schemas, a table's first rows), with a gentle pulse that stops under reduced motion.
-- **Focus**: `focus-visible:ring-2 ring-ring/70` on every control.
+- **Focus**: a 2 px outline on buttons, the field ring on fields, `ring-ring/70` elsewhere.
 - **Selection**: `bg-primary-soft` with `text-primary-text` (the inspected table, the selected cell).
 - **Counts and meta**: quiet `text-fg4`, never pills.
 - **Keyboard shortcuts**: `Kbd` keycaps.

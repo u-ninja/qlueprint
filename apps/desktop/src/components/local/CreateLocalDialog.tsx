@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckIcon } from '@/lib/icons';
 import { commands, type Discovery, type Engine, type LocalPlan, type LocalRequest, type Provider, type Template } from '@/bindings';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { errorMessage } from '@/stores/connections';
@@ -54,14 +54,14 @@ function StepList({ current, skipProvider }: { current: Step; skipProvider: bool
                     key={s.value}
                     aria-current={i === index ? 'step' : undefined}
                     className={cn(
-                        'flex h-7 items-center gap-2 rounded-md px-2',
+                        'flex h-(--control) items-center gap-2 rounded-md px-2',
                         i === index && 'bg-muted font-medium text-foreground',
                         i < index && 'text-fg2',
                         i > index && 'text-fg4',
                     )}
                 >
                     <span className="grid size-4 place-items-center text-xs" aria-hidden>
-                        {i < index ? <Check className="size-3.5 text-success" /> : i + 1}
+                        {i < index ? <CheckIcon className="size-4 text-success" /> : i + 1}
                     </span>
                     {s.label}
                 </li>
@@ -183,10 +183,26 @@ export function CreateLocalDialog() {
     const setOpen = useLocal((s) => s.setCreateOpen);
     // While Rust provisions, closing would lose track of it; Cancel is the way out
     const [busy, setBusy] = useState(false);
+    // It has no trigger for Radix to return focus to. Noted as it opens, before anything inside takes focus
+    const opener = useRef<HTMLElement | null>(null);
+    useEffect(
+        () =>
+            useLocal.subscribe((s, prev) => {
+                if (s.createOpen && !prev.createOpen) opener.current = document.activeElement as HTMLElement | null;
+            }),
+        [],
+    );
 
     return (
         <Dialog open={open} onOpenChange={(next) => (busy && !next ? undefined : setOpen(next))}>
-            <DialogContent showCloseButton={!busy} className="h-[34rem] max-h-[calc(100%-2rem)] gap-0 overflow-hidden p-0 sm:max-w-[46rem]">
+            <DialogContent
+                showCloseButton={!busy}
+                className="h-[34rem] max-h-[calc(100%-2rem)] gap-0 overflow-hidden p-0 sm:max-w-[46rem]"
+                onCloseAutoFocus={(e) => {
+                    e.preventDefault();
+                    opener.current?.focus();
+                }}
+            >
                 <DialogDescription className="sr-only">
                     Pick an engine, choose Docker, a native install or a SQLite file, then review and create.
                 </DialogDescription>

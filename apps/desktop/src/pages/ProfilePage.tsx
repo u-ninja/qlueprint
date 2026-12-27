@@ -25,7 +25,7 @@ export function ProfilePage({ image }: { image?: string | null }) {
                     {error}
                 </p>
             )}
-            {!user && !error && <p className="text-muted-foreground">Loading...</p>}
+            {!user && !error && <p className="text-muted-foreground">Loading…</p>}
             {user && (
                 <div className="flex items-center gap-3">
                     {image && <img src={image} alt="" className="size-12 rounded-full" />}
@@ -39,7 +39,7 @@ export function ProfilePage({ image }: { image?: string | null }) {
                     </dl>
                 </div>
             )}
-            <Button variant="outline" onClick={() => auth.signOut()}>
+            <Button variant="ghost" onClick={() => auth.signOut()}>
                 Sign out
             </Button>
         </div>

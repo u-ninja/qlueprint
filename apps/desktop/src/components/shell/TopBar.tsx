@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
-import { FilePen, Monitor, Moon, Search, Sun, type LucideIcon } from 'lucide-react';
+import { useMemo, useRef } from 'react';
+import { SystemIcon, DarkIcon, SidebarIcon, SearchIcon, LightIcon, type Icon as Glyph } from '@/lib/icons';
 import { useUi, type Theme } from '@/stores/ui';
 import { auth } from '@/lib/auth';
 import { cn, count, isMac, isTauri, saveShortcut, shortcutLabel } from '@/lib/utils';
 import { Kbd } from '@/components/ui/kbd';
-import { useSpring } from '@/lib/spring';
+import { Button } from '@/components/ui/button';
+import { Menubar, MenubarContent, MenubarMenu, MenubarRadioGroup, MenubarRadioItem, MenubarTrigger } from '@/components/ui/menubar';
 import { totalEdits, useQuery } from '@/stores/query';
 import { useSchemaEdit } from '@/stores/schema-edit';
 import { AppMenu } from './AppMenu';
@@ -13,14 +14,16 @@ import { createActions, useNativeMenu } from './menu';
 import { WindowControls } from './WindowControls';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { CommandPalette } from './CommandPalette';
+import { ConnectionMenu } from './ConnectionMenu';
+import { DatabaseMenu } from './DatabaseMenu';
 import { UpdateButton } from './UpdateButton';
 import { WhatsNew } from './WhatsNew';
 import mark from '@/assets/qlueprint-mark.svg';
 
-const themes: { value: Theme; label: string; icon: LucideIcon }[] = [
-    { value: 'light', label: 'Light theme', icon: Sun },
-    { value: 'dark', label: 'Dark theme', icon: Moon },
-    { value: 'system', label: 'Match system theme', icon: Monitor },
+const themes: { value: Theme; label: string; icon: Glyph }[] = [
+    { value: 'light', label: 'Light', icon: LightIcon },
+    { value: 'dark', label: 'Dark', icon: DarkIcon },
+    { value: 'system', label: 'Match system', icon: SystemIcon },
 ];
 
 // Windows and Linux: the window has no OS title bar, so this draws the menu and window buttons.
@@ -44,28 +47,41 @@ function ChangesButton() {
             aria-pressed={open}
             title={total ? `${label} · ${saveShortcut} in a table also opens them` : label}
             className={cn(
-                'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs transition-[color,background-color,scale] outline-none focus-visible:ring-2 focus-visible:ring-ring/70 active:scale-97',
-                // Pending edits: a light circles the edge and a reflection crosses the face (index.css)
-                total ? 'changes-live text-foreground' : 'text-fg4 hover:bg-hover hover:text-fg2',
-                open && 'ring-1 ring-pencil',
+                'flex h-(--control) items-center gap-1.5 rounded-md px-2 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/70',
+                // Pending edits tint it amber
+                // The edge is only for those who ask for stronger outlines
+                total
+                    ? 'bg-pencil-soft text-pencil-text inset-ring-pencil hover:bg-pencil/20 in-data-outlines:inset-ring-1'
+                    : 'text-fg3 hover:bg-hover hover:text-foreground aria-pressed:bg-hover',
             )}
         >
-            {total > 0 && <span className="changes-sheen" aria-hidden />}
-            <FilePen className="size-3.5" aria-hidden />
             Changes
-            {total > 0 && <span className="text-xs">{total.toLocaleString()}</span>}
+            {total > 0 && <span>{total.toLocaleString()}</span>}
+        </button>
+    );
+}
+
+/** Ctrl+B's button */
+function SidebarToggle() {
+    const open = useUi((s) => s.sidebarOpen);
+    const label = open ? 'Hide sidebar' : 'Show sidebar';
+    return (
+        <button
+            type="button"
+            onClick={() => useUi.getState().toggleSidebar()}
+            aria-label={label}
+            title={`${label} (${shortcutLabel('Ctrl+B')})`}
+            className="grid size-(--control) flex-none place-items-center rounded-md text-fg3 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
+        >
+            <SidebarIcon className="size-4" aria-hidden />
         </button>
     );
 }
 
 export function TopBar() {
-    const { theme, setTheme } = useUi();
-    const thumb = useRef<HTMLSpanElement>(null);
-    const slideThumb = useSpring((x) => thumb.current && (thumb.current.style.transform = `translateX(${x}px)`));
-    // Each option is 24px wide
-    useLayoutEffect(() => {
-        slideThumb(themes.findIndex((t) => t.value === theme) * 24);
-    }, [theme, slideThumb]);
+    const theme = useUi((s) => s.theme);
+    const setTheme = useUi((s) => s.setTheme);
+    const current = themes.find((t) => t.value === theme)!;
     const session = auth.useSession();
     const connectTrigger = useRef<HTMLButtonElement>(null);
     const actions = useMemo(() => createActions(() => connectTrigger.current?.click()), []);
@@ -75,64 +91,66 @@ export function TopBar() {
         // "deep": empty space and plain text anywhere in the bar drag the window; controls don't
         <header
             data-tauri-drag-region="deep"
-            className={cn(
-                'flex h-11 flex-none items-center gap-3 border-b border-border-soft bg-chrome pl-3.5 select-none',
-                ownControls ? 'pr-0' : 'pr-2.5',
-            )}
+            className={cn('flex h-11 flex-none items-center gap-2 pl-3.5 select-none max-[1000px]:gap-1', ownControls ? 'pr-0' : 'pr-2.5')}
         >
             {/* Room for the traffic lights, placed by src-tauri/src/chrome.rs */}
             {isTauri && isMac && <div className="w-[58px] flex-none" aria-hidden />}
             <div className="flex flex-none items-center gap-2 font-semibold">
                 {/* The app icon's mark, cropped to its tile (docs/brand/qlueprint-favicon.svg) */}
                 <img src={mark} alt="" width={20} height={20} className="size-5" draggable={false} />
-                QluePrint
+                {/* Room goes to the connection and database on a narrow window */}
+                <span className="max-[1100px]:sr-only">QluePrint</span>
             </div>
             {!isMac && <AppMenu actions={actions} />}
-            <div className="h-[18px] w-px flex-none bg-border-soft" aria-hidden />
+            <SidebarToggle />
             <WorkspaceSwitcher />
+            <ConnectionMenu />
+            <DatabaseMenu />
             {!session.data && (
-                <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg3">
+                <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg3 max-[1240px]:hidden">
                     <span className="size-1.5 flex-none rounded-full bg-fg4" aria-hidden />
                     <span className="truncate">Offline · No account required</span>
                 </span>
             )}
 
-            {/* Opens the command palette; centred in the space between the two sides */}
-            <button
-                type="button"
-                onClick={() => useUi.getState().setPaletteOpen(true)}
-                className="mx-auto flex h-7 w-[clamp(180px,calc(100vw-760px),400px)] min-w-0 items-center gap-2 rounded-md border border-border-soft bg-background pr-1.5 pl-2.5 text-[14px] text-fg3 transition-colors outline-none hover:border-border hover:text-fg2 focus-visible:ring-2 focus-visible:ring-ring/70"
-            >
-                <Search className="size-3.5 flex-none" aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-left">Search tables, queries, commands…</span>
-                <Kbd className="flex-none">{shortcutLabel('Ctrl+K')}</Kbd>
-            </button>
+            {/* Opens the command palette; centred in the space between the two sides, and the first to shrink */}
+            <div className="@container flex min-w-7 flex-[1_100_0%] justify-center">
+                <button
+                    type="button"
+                    onClick={() => useUi.getState().setPaletteOpen(true)}
+                    aria-label="Search tables, queries, commands"
+                    title={`Search tables, queries, commands (${shortcutLabel('Ctrl+K')})`}
+                    className="flex h-(--control) w-full max-w-[280px] items-center gap-2 rounded-md field-box px-2.5 text-[14px] text-fg3 outline-none @max-[120px]:w-7 @max-[120px]:justify-center @max-[120px]:px-0"
+                >
+                    <SearchIcon className="size-4 flex-none" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate text-left @max-[120px]:hidden">Search</span>
+                    <Kbd className="flex-none @max-[260px]:hidden">{shortcutLabel('Ctrl+K')}</Kbd>
+                </button>
+            </div>
             <CommandPalette actions={actions} />
 
             <div className={cn('flex flex-none items-center gap-2', ownControls && 'pr-1')}>
                 <UpdateButton />
                 <WhatsNew />
                 <ChangesButton />
-                {/* Toggle buttons, not radios: radios would need arrow-key roving focus */}
-                <div role="group" aria-label="Theme" className="relative flex rounded-md bg-muted p-0.5">
-                    <span ref={thumb} aria-hidden className="pointer-events-none absolute top-0.5 left-0.5 size-6 rounded bg-primary-soft" />
-                    {themes.map(({ value, label, icon: Icon }) => (
-                        <button
-                            key={value}
-                            type="button"
-                            aria-pressed={theme === value}
-                            aria-label={label}
-                            title={label}
-                            onClick={() => setTheme(value)}
-                            className={cn(
-                                'relative grid size-6 place-items-center rounded text-fg3 transition-colors hover:text-foreground',
-                                theme === value && 'text-primary-text hover:text-primary-text',
-                            )}
-                        >
-                            <Icon className="size-3.5" aria-hidden />
-                        </button>
-                    ))}
-                </div>
+                <Menubar role="presentation" className="h-auto border-0 p-0">
+                    <MenubarMenu>
+                        <MenubarTrigger asChild role="button">
+                            <Button variant="ghost" size="icon" aria-label={`Theme: ${current.label}`} title={`Theme: ${current.label}`}>
+                                <current.icon aria-hidden />
+                            </Button>
+                        </MenubarTrigger>
+                        <MenubarContent align="end" alignOffset={0} sideOffset={4}>
+                            <MenubarRadioGroup value={theme} onValueChange={(v) => setTheme(v as Theme)}>
+                                {themes.map(({ value, label }) => (
+                                    <MenubarRadioItem key={value} value={value}>
+                                        {label}
+                                    </MenubarRadioItem>
+                                ))}
+                            </MenubarRadioGroup>
+                        </MenubarContent>
+                    </MenubarMenu>
+                </Menubar>
                 {/* shortcut: accounts are hidden until sign-in ships; put back <AccountButton /> to show it */}
             </div>
             {ownControls && <WindowControls />}

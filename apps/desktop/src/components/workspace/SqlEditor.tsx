@@ -17,6 +17,7 @@ const options: monaco.editor.IStandaloneEditorConstructionOptions = {
     renderLineHighlight: 'all',
     padding: { top: 12 },
     tabSize: 2,
+    scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
     automaticLayout: true,
     fixedOverflowWidgets: true,
     placeholder: `Write a query. ${runShortcut} runs it, or just the selected part.`,

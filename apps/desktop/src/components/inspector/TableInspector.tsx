@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, ListPlus, Link2, Pencil, Plus, RotateCw, Trash2, Unlink, X } from 'lucide-react';
+import { AddIndexIcon, LinkIcon, EditIcon, AddIcon, RefreshIcon, DeleteIcon, UnlinkIcon, CloseIcon } from '@/lib/icons';
 import { useCopy } from '@/lib/use-copy';
 import type { TableDetails } from '@/bindings';
-import { Button } from '@/components/ui/button';
+import { Button, iconButton } from '@/components/ui/button';
 import { detailsOf, referenceOf, tableKey as keyOf } from '@/lib/table-details';
 import { cn, count, formatBytes } from '@/lib/utils';
 import { errorMessage, useConnections } from '@/stores/connections';
@@ -24,8 +24,6 @@ function indexColumns(columns: string) {
     return m ? `${m[1]} (${m[2]})` : columns;
 }
 
-const rowAction =
-    'grid size-5 flex-none place-items-center rounded text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
 // Shown while the row is hovered or holds focus, so a keyboard user still reaches every action
 const reveal = 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100';
 
@@ -51,7 +49,7 @@ export function TableInspector() {
 
     const details = current && 'details' in current ? current.details : null;
     const copyDdl = () => copy(details?.ddl);
-    const icon = 'grid size-6.5 place-items-center rounded-md text-fg3 hover:bg-hover hover:text-foreground';
+    const icon = 'grid size-(--control) place-items-center rounded-md text-fg3 hover:bg-hover hover:text-foreground';
 
     // Schema edits are staged for the table's schema and reviewed in the Changes panel, like the graph's
     const schemaTarget = target && { connectionId: target.connectionId, database: target.database, schema: target.schema };
@@ -67,16 +65,16 @@ export function TableInspector() {
     ];
 
     return (
-        <aside aria-label="Inspector" className="flex h-full flex-col bg-panel">
-            <header className="flex h-10 flex-none items-center gap-1 border-b border-border-soft pr-2 pl-3.5">
+        <aside aria-label="Inspector" className="flex h-full flex-col">
+            <header className="flex h-10 flex-none items-center gap-1 pr-2 pl-3.5">
                 <h2 className="mr-auto font-semibold">Inspector</h2>
                 {target && (
                     <button onClick={() => void load(target, true)} aria-label="Refresh" title="Refresh" className={icon}>
-                        <RotateCw className="size-3.5" aria-hidden />
+                        <RefreshIcon className="size-4" aria-hidden />
                     </button>
                 )}
                 <button onClick={toggleInspector} aria-label="Close inspector" title="Close" className={icon}>
-                    <X className="size-3.5" aria-hidden />
+                    <CloseIcon className="size-4" aria-hidden />
                 </button>
             </header>
 
@@ -85,7 +83,7 @@ export function TableInspector() {
                     Select a table in the explorer to see its columns, indexes and size.
                 </p>
             ) : (
-                <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-auto px-3.5 pt-3.5 pb-5">
+                <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-auto px-3.5 pt-1.5 pb-5">
                     <div className="flex flex-col gap-1">
                         <span className="text-sm font-medium break-all">{target.table}</span>
                         <span className="text-xs text-fg3">
@@ -105,21 +103,18 @@ export function TableInspector() {
 
                     <div className="flex gap-1.5">
                         <Button
-                            size="sm"
                             className="flex-1"
                             onClick={() => void useQuery.getState().openTable(target.connectionId, target.database, target.schema, target.table)}
                         >
                             Open data
                         </Button>
                         <Button
-                            size="sm"
-                            variant="outline"
+                            variant="ghost"
                             className="flex-1"
                             disabled={!details?.ddl}
                             title={details && !details.ddl ? 'The database gives no CREATE text for this table' : undefined}
                             onClick={copyDdl}
                         >
-                            {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
                             {copied ? 'Copied' : 'Copy DDL'}
                         </Button>
                     </div>
@@ -127,7 +122,7 @@ export function TableInspector() {
                         <button
                             onClick={() => copyName(qualifiedName(connection.kind, target.schema, target.table))}
                             aria-live="polite"
-                            className="-mt-2.5 self-start text-xs text-fg3 hover:text-foreground"
+                            className="-mt-3 h-(--control) self-start text-xs text-fg3 hover:text-foreground"
                         >
                             {copiedName ? 'Copied' : 'Copy qualified name'}
                         </button>
@@ -166,16 +161,16 @@ export function TableInspector() {
                                             onClick={() => edits.openEdit(schemaTarget, { kind: 'addColumn', table: target.table })}
                                             aria-label="Add column"
                                             title="Add column"
-                                            className={rowAction}
+                                            className={cn(iconButton, '-my-1 size-(--control)')}
                                         >
-                                            <Plus className="size-3.5" aria-hidden />
+                                            <AddIcon className="size-4" aria-hidden />
                                         </button>
                                     )}
                                 </div>
                                 {details.columns.map((c) => (
                                     <div
                                         key={c.name}
-                                        className="group/row relative flex h-7 items-center gap-2 border-b border-border-soft text-xs"
+                                        className="group/row relative flex h-7 items-center gap-2 text-xs"
                                         title={[
                                             c.nullable ? 'Nullable' : 'Not null',
                                             c.default !== null && `default ${c.default}`,
@@ -190,16 +185,16 @@ export function TableInspector() {
                                         )}
                                         <span className="max-w-32 flex-none truncate text-xs text-fg3">{c.typeName}</span>
                                         {canEdit && (
-                                            <span className={cn('absolute inset-y-0 right-0 flex items-center gap-0.5 bg-panel pl-1.5', reveal)}>
+                                            <span className={cn('absolute inset-y-0 right-0 flex items-center gap-0.5 bg-sheet pl-1.5', reveal)}>
                                                 <button
                                                     onClick={() =>
                                                         edits.openEdit(schemaTarget, { kind: 'renameColumn', table: target.table, column: c.name })
                                                     }
                                                     aria-label={`Rename ${c.name}`}
                                                     title="Rename"
-                                                    className={rowAction}
+                                                    className={iconButton}
                                                 >
-                                                    <Pencil className="size-3" aria-hidden />
+                                                    <EditIcon className="size-3.5" aria-hidden />
                                                 </button>
                                                 {c.references ? (
                                                     c.referenceName && (
@@ -214,9 +209,9 @@ export function TableInspector() {
                                                             }
                                                             aria-label={`Unlink ${c.name} from ${referenceOf(c)}`}
                                                             title="Unlink"
-                                                            className={rowAction}
+                                                            className={iconButton}
                                                         >
-                                                            <Unlink className="size-3" aria-hidden />
+                                                            <UnlinkIcon className="size-3.5" aria-hidden />
                                                         </button>
                                                     )
                                                 ) : (
@@ -226,9 +221,9 @@ export function TableInspector() {
                                                         }
                                                         aria-label={`Link ${c.name} to a table`}
                                                         title="Link to a table"
-                                                        className={rowAction}
+                                                        className={iconButton}
                                                     >
-                                                        <Link2 className="size-3" aria-hidden />
+                                                        <LinkIcon className="size-3.5" aria-hidden />
                                                     </button>
                                                 )}
                                                 <button
@@ -237,9 +232,9 @@ export function TableInspector() {
                                                     }
                                                     aria-label={`Add an index on ${c.name}`}
                                                     title="Add index"
-                                                    className={rowAction}
+                                                    className={iconButton}
                                                 >
-                                                    <ListPlus className="size-3" aria-hidden />
+                                                    <AddIndexIcon className="size-3.5" aria-hidden />
                                                 </button>
                                                 <button
                                                     onClick={() =>
@@ -247,9 +242,9 @@ export function TableInspector() {
                                                     }
                                                     aria-label={`Drop ${c.name}`}
                                                     title="Drop column"
-                                                    className={cn(rowAction, 'hover:text-danger')}
+                                                    className={cn(iconButton, 'hover:text-danger')}
                                                 >
-                                                    <Trash2 className="size-3" aria-hidden />
+                                                    <DeleteIcon className="size-3.5" aria-hidden />
                                                 </button>
                                             </span>
                                         )}
@@ -266,14 +261,14 @@ export function TableInspector() {
                                                 onClick={() => edits.openEdit(schemaTarget, { kind: 'addIndex', table: target.table })}
                                                 aria-label="Add index"
                                                 title="Add index"
-                                                className={rowAction}
+                                                className={cn(iconButton, '-my-1 size-(--control)')}
                                             >
-                                                <Plus className="size-3.5" aria-hidden />
+                                                <AddIcon className="size-4" aria-hidden />
                                             </button>
                                         )}
                                     </div>
                                     {details.indexes.map((x) => (
-                                        <div key={x.name} className="group/row relative flex flex-col gap-px border-b border-border-soft py-1.5">
+                                        <div key={x.name} className="group/row relative flex flex-col gap-px py-1.5">
                                             <span className="truncate text-xs" title={x.name}>
                                                 {x.name}
                                             </span>
@@ -287,9 +282,9 @@ export function TableInspector() {
                                                     onClick={() => edits.stage(schemaTarget, { op: 'dropIndex', table: target.table, name: x.name })}
                                                     aria-label={`Drop index ${x.name}`}
                                                     title="Drop index"
-                                                    className={cn(rowAction, 'absolute top-1.5 right-0 bg-panel hover:text-danger', reveal)}
+                                                    className={cn(iconButton, 'absolute top-1.5 right-0 bg-sheet hover:text-danger', reveal)}
                                                 >
-                                                    <Trash2 className="size-3" aria-hidden />
+                                                    <DeleteIcon className="size-3.5" aria-hidden />
                                                 </button>
                                             )}
                                         </div>

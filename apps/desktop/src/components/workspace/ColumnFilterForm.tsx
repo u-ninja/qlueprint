@@ -4,30 +4,9 @@ import { Calendar } from '@/components/ui/calendar';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { arity, opsFor, type ColumnFilter, type FilterKind, type FilterOp } from '@/lib/column-filter';
+import { fromDay, showDay, toDay, withSeconds } from '@/lib/days';
 
-/** A local calendar day as YYYY-MM-DD, and back */
-export const toDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-export const fromDay = (day: string) => {
-    const [y, m, d] = day.split('-').map(Number);
-    return y ? new Date(y, m - 1, d) : undefined;
-};
-/** <input type="time"> gives HH:MM when the seconds are zero */
-export const withSeconds = (time: string) => (time.length === 5 ? `${time}:00` : time);
-
-// Compact: 24px days in small type, so the calendar fits a filter box instead of filling it
-// shadcn's calendar paints bg-background and only clears it inside a shadcn popover: cleared here so it
-// sits on whatever surface holds it. 28px days (shadcn's own size) with 12px numbers, so they don't crowd
-export const calendarClass = 'self-center bg-transparent p-0 [--cell-size:--spacing(7)]';
-export const calendarClassNames = {
-    month: 'flex w-full flex-col gap-2',
-    caption_label: 'text-xs font-medium select-none',
-    weekday: 'flex-1 text-xs font-normal text-muted-foreground select-none',
-    week: 'mt-1 flex w-full',
-    day_button: 'text-xs',
-};
-
-const longDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-const show = (day: string) => (day ? longDay.format(fromDay(day)) : '…');
+const show = (day: string) => showDay(day) || '…';
 
 type Props = {
     column: string;
@@ -81,7 +60,7 @@ export function ColumnFilterForm({ column, kind, initial, onApply, onClear }: Pr
             placeholder={kind === 'text' ? 'Value…' : undefined}
             autoFocus={autoFocus}
             spellCheck={false}
-            className="h-8 font-data"
+            className="font-data"
         />
     );
     const timeField = (label: string, v: string, set: (v: string) => void) => (
@@ -92,7 +71,7 @@ export function ColumnFilterForm({ column, kind, initial, onApply, onClear }: Pr
             value={v}
             onChange={(e) => set(e.target.value)}
             aria-label={label}
-            className="h-7 w-32 px-2 font-data text-xs"
+            className="w-32 px-2 font-data"
         />
     );
 
@@ -102,7 +81,7 @@ export function ColumnFilterForm({ column, kind, initial, onApply, onClear }: Pr
                 Filter <span className="text-foreground">{column}</span>
             </p>
             <Select value={op} onValueChange={(v) => setOp(v as FilterOp)}>
-                <SelectTrigger size="sm" aria-label="Condition" className="w-full">
+                <SelectTrigger aria-label="Condition" className="w-full">
                     <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper">
@@ -126,14 +105,7 @@ export function ColumnFilterForm({ column, kind, initial, onApply, onClear }: Pr
             {dated && n > 0 && (
                 <>
                     {n === 1 ? (
-                        <Calendar
-                            mode="single"
-                            selected={fromDay(from)}
-                            onSelect={(d) => setFrom(d ? toDay(d) : '')}
-                            defaultMonth={fromDay(from)}
-                            className={calendarClass}
-                            classNames={calendarClassNames}
-                        />
+                        <Calendar mode="single" selected={fromDay(from)} onSelect={(d) => setFrom(d ? toDay(d) : '')} defaultMonth={fromDay(from)} />
                     ) : (
                         <Calendar
                             mode="range"
@@ -143,8 +115,6 @@ export function ColumnFilterForm({ column, kind, initial, onApply, onClear }: Pr
                                 setTo(range?.to ? toDay(range.to) : '');
                             }}
                             defaultMonth={fromDay(from)}
-                            className={calendarClass}
-                            classNames={calendarClassNames}
                         />
                     )}
                     {/* The picked days in words, and their times for a date-time column */}
@@ -174,11 +144,11 @@ export function ColumnFilterForm({ column, kind, initial, onApply, onClear }: Pr
             )}
             <div className="flex justify-end gap-1.5 pt-0.5">
                 {onClear && (
-                    <Button type="button" variant="ghost" size="sm" onClick={onClear}>
+                    <Button type="button" variant="ghost" onClick={onClear}>
                         Clear
                     </Button>
                 )}
-                <Button type="submit" size="sm" disabled={!complete || backwards}>
+                <Button type="submit" disabled={!complete || backwards}>
                     Apply
                 </Button>
             </div>

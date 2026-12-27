@@ -22,7 +22,13 @@ function show() {
     } else delete dataset.drag;
 }
 
-function release() {
+/** Holds `cursor` until `release`, for a drag whose start this file can't see */
+export function hold(cursor: string) {
+    dragged = cursor;
+    show();
+}
+
+export function release() {
     if (!dragged) return;
     dragged = undefined;
     show();

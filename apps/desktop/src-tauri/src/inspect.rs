@@ -405,15 +405,18 @@ pub async fn routine_definition(
     require(&name, "Name")?;
     let open = connections.get(&id)?;
     let definition = match open.pool_for(database.as_deref()).await? {
+        // Matched on the text the explorer listed: regprocedure takes no argument names
         Pool::Postgres(pool) => sqlx::query_scalar::<_, Option<String>>(
-            "SELECT pg_get_functiondef(to_regprocedure(quote_ident($1) || '.' || quote_ident($2) || '(' || $3 || ')'))",
+            "SELECT pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = $1 AND p.proname = $2 AND pg_get_function_identity_arguments(p.oid) = $3",
         )
         .bind(&schema)
         .bind(&name)
         .bind(args.as_deref().unwrap_or(""))
-        .fetch_one(&pool)
+        .fetch_optional(&pool)
         .await
-        .map_err(query_failed)?,
+        .map_err(query_failed)?
+        .flatten(),
         // SHOW CREATE has no placeholders: names are backquoted (a backquote inside doubled)
         Pool::Mysql(pool) => {
             let kind = if procedure { "PROCEDURE" } else { "FUNCTION" };

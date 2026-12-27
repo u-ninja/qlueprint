@@ -1,5 +1,5 @@
-import { useState, type DragEvent, type ReactNode } from 'react';
-import { Copy, FileCode2, Network, Pencil, Plus, RotateCw, Save, Table2, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { AddIcon, CloseIcon, OpenIcon } from '@/lib/icons';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -11,6 +11,8 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/loading';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
     ContextMenu,
     ContextMenuContent,
@@ -24,9 +26,18 @@ import { useConnections, type Connection } from '@/stores/connections';
 import { isDirty, useQuery, type TableTab } from '@/stores/query';
 import { useSchemaEdit } from '@/stores/schema-edit';
 import { targetKey } from '@/lib/schema-graph';
+import { tabIds } from '@/lib/tab-order';
+import { useTabDrag } from '@/lib/use-tab-drag';
 import { cn, newQueryShortcut, saveShortcut } from '@/lib/utils';
 
-const sheetTab = 'h-full flex-none gap-1.5 px-1 text-[14px] font-normal';
+// The wrapper around the tab and its close button draws the fill, so the strip's sliding one is off
+const sheetTab = 'h-full flex-none gap-1.5 text-[14px] font-normal not-disabled:data-inactive:hover:bg-transparent';
+
+/** The one mark a tab may have after its name: a spinner while it runs, else an amber dot for unsaved work */
+function Mark({ running, dirty }: { running: boolean; dirty: boolean }) {
+    if (running) return <Spinner className="size-2.5" />;
+    return dirty ? <span aria-hidden className="size-1.5 flex-none rounded-full bg-pencil" /> : null;
+}
 
 /** Renames a query tab in place: Enter or leaving saves, Escape cancels, blank keeps the old name */
 function RenameInput({ id, title, onDone }: { id: string; title: string; onDone: () => void }) {
@@ -50,7 +61,7 @@ function RenameInput({ id, title, onDone }: { id: string; title: string; onDone:
             }}
             aria-label="Query tab name"
             spellCheck={false}
-            className="h-6 w-36 rounded border border-ring bg-transparent px-1.5 text-[14px] outline-none"
+            className="h-6 w-36 rounded-sm border border-ring bg-transparent px-1.5 text-[14px] outline-none"
         />
     );
 }
@@ -58,9 +69,8 @@ function RenameInput({ id, title, onDone }: { id: string; title: string; onDone:
 type TabProps = {
     id: string;
     label: string;
-    /** The tooltip; the label by default */
+    /** The tooltip and the start of the accessible name; the label by default */
     title?: string;
-    icon: typeof FileCode2;
     active: boolean;
     running: boolean;
     dirty: boolean;
@@ -71,113 +81,86 @@ type TabProps = {
     onRename?: () => void;
     onRenamed?: () => void;
     onClose: (ids: string[]) => void;
-    /** Every tab id in strip order, for Close others / to the right */
+    /** Starts a drag along the strip */
+    onDrag: (e: PointerEvent<HTMLElement>, id: string) => void;
+    /** Every tab id in strip order, for Close others / to the right and Move left / right, the keyboard's way to reorder */
     order: string[];
     /** Shown muted after the label, telling apart tabs with the same name (a table's schema) */
     qualifier?: string;
-    /** Query tabs drag among query tabs, table tabs among table tabs */
     kind: 'query' | 'table' | 'graph';
-    /** This tab's kind in strip order, for Move left / right: the keyboard's way to reorder */
-    siblings: string[];
 };
 
-/** The drag's data type names the tab kind, so a drop target can tell before the drop whether it takes it */
-const dragType = (kind: TabProps['kind']) => `application/x-qlueprint-${kind}-tab`;
-
 function SheetTab(props: TabProps) {
-    const {
-        id,
-        label,
-        title = label,
-        icon: Icon,
-        active,
-        running,
-        dirty,
-        menu,
-        renaming,
-        onRename,
-        onRenamed,
-        onClose,
-        order,
-        qualifier,
-        kind,
-        siblings,
-    } = props;
-    const at = siblings.indexOf(id);
+    const { id, label, title = label, active, running, dirty, menu, renaming, onRename, onRenamed, onClose, order, qualifier, kind, onDrag } = props;
     const index = order.indexOf(id);
-    const [dropping, setDropping] = useState(false);
-    const takes = (e: DragEvent) => e.dataTransfer.types.includes(dragType(kind));
+    const state = running ? 'running' : dirty ? 'unsaved changes' : undefined;
+    const name = [qualifier ? `${label} ${qualifier}` : label, `${kind} tab`, state].filter(Boolean).join(', ');
     return (
         <ContextMenu>
             <ContextMenuTrigger asChild>
                 <div
-                    draggable={!renaming}
-                    onDragStart={(e) => {
-                        e.dataTransfer.setData(dragType(kind), id);
-                        e.dataTransfer.effectAllowed = 'move';
-                    }}
-                    onDragOver={(e) => {
-                        if (!takes(e)) return;
-                        e.preventDefault();
-                        setDropping(true);
-                    }}
-                    onDragLeave={() => setDropping(false)}
-                    onDrop={(e) => {
-                        setDropping(false);
-                        const from = e.dataTransfer.getData(dragType(kind));
-                        if (from && from !== id) useQuery.getState().moveTab(from, id);
-                    }}
-                    // The drop marker: a line at the tab's leading edge
+                    data-tab={id}
+                    onPointerDown={(e) => onDrag(e, id)}
+                    data-active-tab={active || undefined}
                     className={cn(
-                        'group flex h-full flex-none items-center gap-0.5 select-none',
-                        dropping && 'shadow-[inset_2px_0_0_var(--color-primary)]',
+                        'group/tab relative flex h-(--control) flex-none scroll-mx-6 items-center rounded-md select-none',
+                        active ? 'bg-fill pr-0.5' : 'hover:bg-fill focus-within:bg-fill',
+                        // Above the tabs it passes, and solid so they don't show through
+                        'data-dragging:z-10 data-dragging:bg-sheet data-dragging:bg-linear-to-r data-dragging:from-fill data-dragging:to-fill',
                     )}
                 >
                     {renaming && onRenamed ? (
-                        <span className="flex items-center gap-1.5 px-1">
-                            <Icon className="size-3.5 text-fg3" aria-hidden />
+                        <span className="px-1" data-no-drag>
                             <RenameInput id={id} title={label} onDone={onRenamed} />
                         </span>
                     ) : (
                         <TabsTrigger
                             value={id}
-                            className={sheetTab}
-                            title={dirty ? `${title} · unsaved changes` : title}
+                            className={cn(sheetTab, active && 'pr-1')}
+                            title={[title, `${kind} tab`, state].filter(Boolean).join(' · ')}
+                            aria-label={name}
                             // Middle-click closes, as in a browser
                             onAuxClick={(e) => e.button === 1 && onClose([id])}
                             onDoubleClick={onRename}
                         >
-                            <Icon className={cn('size-3.5', running && 'animate-pulse text-primary-text')} aria-hidden />
-                            <span className="max-w-48 truncate">{label}</span>
-                            {qualifier && <span className="max-w-32 truncate text-fg4">{qualifier}</span>}
+                            <span className="max-w-50 truncate">{label}</span>
+                            {qualifier && <span className="max-w-32 truncate text-fg3">{qualifier}</span>}
+                            <Mark running={running} dirty={dirty} />
                         </TabsTrigger>
                     )}
-                    {/* One slot: the unsaved dot, which gives way to × on hover, like an editor's tabs */}
-                    <button
-                        onClick={() => onClose([id])}
-                        aria-label={dirty ? `Close ${label} (unsaved changes)` : `Close ${label}`}
-                        title="Close"
+                    {/* The active tab keeps room for ×. On the others it lies over the end of the name, faded in the
+                        hover colour, so no width changes and nothing moves */}
+                    <span
                         className={cn(
-                            'grid size-5 place-items-center rounded text-fg3 hover:bg-hover hover:text-foreground focus-visible:opacity-100',
-                            !active && !dirty && 'opacity-0 group-hover:opacity-100',
+                            'flex items-center group-data-dragging/tab:invisible',
+                            !active &&
+                                'pointer-events-none absolute inset-y-0 right-0 rounded-r-md bg-sheet bg-linear-to-r from-fill to-fill pr-0.5 pl-4 opacity-0 [mask-image:linear-gradient(to_right,transparent,black_1rem)] group-focus-within/tab:opacity-100 group-hover/tab:opacity-100',
                         )}
                     >
-                        {dirty && <span className="size-2 rounded-full bg-pencil group-hover:hidden" aria-hidden />}
-                        <X className={cn('size-3.5', dirty && 'hidden group-hover:block')} aria-hidden />
-                    </button>
+                        <button
+                            type="button"
+                            data-no-drag
+                            onClick={() => onClose([id])}
+                            aria-label={dirty ? `Close ${label} (unsaved changes)` : `Close ${label}`}
+                            title="Close"
+                            className={cn(
+                                'grid size-6 place-items-center rounded-sm text-fg3 outline-none hover:bg-fill-strong hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70',
+                                !active && 'group-focus-within/tab:pointer-events-auto group-hover/tab:pointer-events-auto',
+                            )}
+                        >
+                            <CloseIcon className="size-4" aria-hidden />
+                        </button>
+                    </span>
                 </div>
             </ContextMenuTrigger>
             <ContextMenuContent>
                 {menu}
                 <ContextMenuSeparator />
-                <ContextMenuItem onSelect={() => onClose([id])}>
-                    <X aria-hidden />
-                    Close
-                </ContextMenuItem>
-                <ContextMenuItem disabled={at <= 0} onSelect={() => useQuery.getState().moveTab(id, siblings[at - 1])}>
+                <ContextMenuItem onSelect={() => onClose([id])}>Close</ContextMenuItem>
+                <ContextMenuItem disabled={index <= 0} onSelect={() => useQuery.getState().moveTab(id, order[index - 1])}>
                     Move left
                 </ContextMenuItem>
-                <ContextMenuItem disabled={at === siblings.length - 1} onSelect={() => useQuery.getState().moveTab(id, siblings[at + 1])}>
+                <ContextMenuItem disabled={index === order.length - 1} onSelect={() => useQuery.getState().moveTab(id, order[index + 1])}>
                     Move right
                 </ContextMenuItem>
                 <ContextMenuSeparator />
@@ -222,7 +205,83 @@ function tableQualifiers(tables: TableTab[], connections: Connection[]) {
     return qualifiers;
 }
 
-/** Query tabs, then the tables opened from the explorer, then + for a new query */
+const graphLabel = (g: { table?: string | null; schema: string }) => `${g.table || g.schema} graph`;
+
+/** Which ends of the tab strip have more beyond them, and the active tab kept in view */
+function useStrip(activeTab: string, widths: string) {
+    const ref = useRef<HTMLDivElement>(null);
+    const [more, setMore] = useState({ left: false, right: false });
+    const measure = () => {
+        const el = ref.current;
+        if (!el) return;
+        const left = el.scrollLeft > 0;
+        // Half a pixel of slack: scroll positions are fractional at some zoom levels
+        const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 0.5;
+        setMore((was) => (was.left === left && was.right === right ? was : { left, right }));
+    };
+    /** The margin on each tab keeps it clear of the faded edge */
+    const reveal = () => ref.current?.querySelector('[data-active-tab]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Not after every render: typing in the editor renders the tabs too, and measuring forces a layout
+    useLayoutEffect(measure, [activeTab, widths]);
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        // Also when the list button appears and takes room from the strip
+        const resized = new ResizeObserver(() => {
+            reveal();
+            measure();
+        });
+        resized.observe(el);
+        return () => resized.disconnect();
+    }, []);
+    useLayoutEffect(() => void reveal(), [activeTab]);
+    const mask = `linear-gradient(to right, transparent, black ${more.left ? 24 : 0}px, black calc(100% - ${more.right ? 24 : 0}px), transparent)`;
+    return { ref, onScroll: measure, overflowing: more.left || more.right, style: { maskImage: mask } };
+}
+
+type Listed = Pick<TabProps, 'id' | 'label' | 'qualifier' | 'title' | 'kind' | 'running' | 'dirty' | 'menu'>;
+
+/** Every open tab as a list, for when the strip can't show them all */
+function AllTabs({ tabs, activeTab }: { tabs: Listed[]; activeTab: string }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                <Button variant="ghost" size="icon" className="ml-auto" aria-label="All open tabs" title="All open tabs">
+                    <OpenIcon aria-hidden />
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" aria-label="Open tabs" className="max-h-[min(22rem,60vh)] w-72 overflow-y-auto p-1">
+                <ul>
+                    {tabs.map((t) => (
+                        <li key={t.id}>
+                            <button
+                                type="button"
+                                aria-current={t.id === activeTab || undefined}
+                                onClick={() => {
+                                    useQuery.getState().setActiveTab(t.id);
+                                    setOpen(false);
+                                }}
+                                className={cn(
+                                    'flex h-(--control) w-full items-center gap-1.5 rounded-md px-2.5 text-left text-[14px] outline-none hover:bg-fill focus-visible:bg-fill focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset',
+                                    t.id === activeTab && 'font-semibold',
+                                )}
+                            >
+                                <span className="truncate">{t.label}</span>
+                                {t.qualifier && <span className="truncate text-fg3">{t.qualifier}</span>}
+                                <Mark running={t.running} dirty={t.dirty} />
+                                {t.dirty && !t.running && <span className="sr-only">, unsaved changes</span>}
+                                <span className="ml-auto flex-none pl-2 text-xs font-normal text-fg3">{t.kind}</span>
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            </PopoverContent>
+        </Popover>
+    );
+}
+
+/** The open queries, tables and graphs, in the order the person left them, then + for a new query */
 export function SheetTabs() {
     const queries = useQuery((s) => s.queries);
     const tables = useQuery((s) => s.tables);
@@ -233,91 +292,81 @@ export function SheetTabs() {
     const closing = useQuery((s) => s.closing);
     const connections = useConnections((s) => s.connections);
     const [renaming, setRenaming] = useState<string | null>(null);
+    const tabOrder = useQuery((s) => s.tabOrder);
 
-    const order = [...queries, ...tables, ...graphs].map((t) => t.id);
+    const order = tabIds({ queries, tables, graphs, tabOrder });
     const qualifiers = tableQualifiers(tables, connections);
+    const on = (t: { connectionId: string }) => connections.find((c) => c.id === t.connectionId)?.label ?? 'a closed connection';
+    const listed: Listed[] = [
+        ...queries.map((q) => ({
+            id: q.id,
+            label: q.title,
+            kind: 'query' as const,
+            running: q.runningSince !== null,
+            dirty: isDirty(q),
+            menu: (
+                <>
+                    <ContextMenuItem disabled={!isDirty(q)} onSelect={() => save(q.id)}>
+                        Save
+                        <ContextMenuShortcut>{saveShortcut}</ContextMenuShortcut>
+                    </ContextMenuItem>
+                    {/* After the menu closes, so it doesn't take focus back from the input */}
+                    <ContextMenuItem onSelect={() => setTimeout(() => setRenaming(q.id))}>Rename</ContextMenuItem>
+                    <ContextMenuItem onSelect={() => duplicateQuery(q.id)}>Duplicate</ContextMenuItem>
+                </>
+            ),
+        })),
+        ...tables.map((t) => ({
+            id: t.id,
+            label: t.table,
+            qualifier: qualifiers.get(t.id),
+            title: `${t.database}.${t.schema}.${t.table} on ${on(t)}`,
+            kind: 'table' as const,
+            running: t.runningSince !== null,
+            dirty: isDirty(t),
+            menu: (
+                <ContextMenuItem disabled={t.runningSince !== null} onSelect={() => void queryTable(t.id, {})}>
+                    Reload
+                </ContextMenuItem>
+            ),
+        })),
+        ...graphs.map((g) => ({
+            id: g.id,
+            label: graphLabel(g),
+            title: `${g.database}.${g.schema}${g.table ? `.${g.table}` : ''} on ${on(g)}`,
+            kind: 'graph' as const,
+            running: false,
+            // Dotted while its schema has edits waiting to be applied
+            dirty: (staged[targetKey(g)]?.length ?? 0) > 0,
+            menu: null,
+        })),
+    ].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    const { overflowing, ...strip } = useStrip(
+        activeTab,
+        listed.map((t) => `${t.id} ${t.label} ${t.qualifier} ${t.running} ${t.dirty} ${renaming === t.id}`).join('|'),
+    );
+    const onDrag = useTabDrag(strip.ref);
     // Query tabs with unsaved SQL and table tabs with unsaved edits, by name
     const dirtyClosing = [...queries, ...tables].filter((t) => closing.includes(t.id) && isDirty(t)).map((t) => ('title' in t ? t.title : t.table));
 
     return (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-none">
-            <div className="flex h-9 items-center border-b border-border-soft pr-1.5">
-                <TabsList variant="line" className="h-full min-w-0 justify-start gap-4 overflow-x-auto overflow-y-hidden scrollbar-none px-3 py-0">
-                    {queries.map((q) => (
+            <div className="flex h-10 items-center px-2">
+                <TabsList
+                    {...strip}
+                    className="h-full min-w-0 justify-start overflow-x-auto overflow-y-hidden scrollbar-none p-0 [&>span[aria-hidden]]:hidden"
+                >
+                    {listed.map((t) => (
                         <SheetTab
-                            key={q.id}
-                            id={q.id}
-                            label={q.title}
-                            icon={FileCode2}
-                            active={q.id === activeTab}
-                            running={q.runningSince !== null}
-                            dirty={isDirty(q)}
-                            renaming={renaming === q.id}
-                            onRename={() => setRenaming(q.id)}
+                            key={t.id}
+                            {...t}
+                            active={t.id === activeTab}
+                            renaming={renaming === t.id}
+                            onRename={t.kind === 'query' ? () => setRenaming(t.id) : undefined}
                             onRenamed={() => setRenaming(null)}
                             onClose={requestClose}
                             order={order}
-                            kind="query"
-                            siblings={queries.map((x) => x.id)}
-                            menu={
-                                <>
-                                    <ContextMenuItem disabled={!isDirty(q)} onSelect={() => save(q.id)}>
-                                        <Save aria-hidden />
-                                        Save
-                                        <ContextMenuShortcut>{saveShortcut}</ContextMenuShortcut>
-                                    </ContextMenuItem>
-                                    {/* After the menu closes, so it doesn't take focus back from the input */}
-                                    <ContextMenuItem onSelect={() => setTimeout(() => setRenaming(q.id))}>
-                                        <Pencil aria-hidden />
-                                        Rename
-                                    </ContextMenuItem>
-                                    <ContextMenuItem onSelect={() => duplicateQuery(q.id)}>
-                                        <Copy aria-hidden />
-                                        Duplicate
-                                    </ContextMenuItem>
-                                </>
-                            }
-                        />
-                    ))}
-                    {tables.map((t) => (
-                        <SheetTab
-                            key={t.id}
-                            id={t.id}
-                            label={t.table}
-                            qualifier={qualifiers.get(t.id)}
-                            kind="table"
-                            siblings={tables.map((x) => x.id)}
-                            title={`${t.database}.${t.schema}.${t.table} on ${connections.find((c) => c.id === t.connectionId)?.label ?? 'a closed connection'}`}
-                            icon={Table2}
-                            active={t.id === activeTab}
-                            running={t.runningSince !== null}
-                            dirty={isDirty(t)}
-                            onClose={requestClose}
-                            order={order}
-                            menu={
-                                <ContextMenuItem disabled={t.runningSince !== null} onSelect={() => void queryTable(t.id, {})}>
-                                    <RotateCw aria-hidden />
-                                    Reload
-                                </ContextMenuItem>
-                            }
-                        />
-                    ))}
-                    {graphs.map((g) => (
-                        <SheetTab
-                            key={g.id}
-                            id={g.id}
-                            label={g.table ? `${g.table} graph` : `${g.schema} graph`}
-                            kind="graph"
-                            siblings={graphs.map((x) => x.id)}
-                            title={`${g.database}.${g.schema}${g.table ? `.${g.table}` : ''} on ${connections.find((c) => c.id === g.connectionId)?.label ?? 'a closed connection'}`}
-                            icon={Network}
-                            active={g.id === activeTab}
-                            running={false}
-                            // Dotted while its schema has edits waiting to be applied
-                            dirty={(staged[targetKey(g)]?.length ?? 0) > 0}
-                            onClose={requestClose}
-                            order={order}
-                            menu={null}
+                            onDrag={onDrag}
                         />
                     ))}
                 </TabsList>
@@ -326,10 +375,11 @@ export function SheetTabs() {
                     onClick={newQuery}
                     aria-label="New query"
                     title={`New query (${newQueryShortcut})`}
-                    className="ml-1 grid size-6 flex-none place-items-center rounded text-fg3 hover:bg-hover hover:text-foreground"
+                    className="ml-0.5 grid size-(--control) flex-none place-items-center rounded-md text-fg3 hover:bg-hover hover:text-foreground"
                 >
-                    <Plus className="size-4" aria-hidden />
+                    <AddIcon className="size-4" aria-hidden />
                 </button>
+                {overflowing && <AllTabs tabs={listed} activeTab={activeTab} />}
             </div>
 
             <AlertDialog open={dirtyClosing.length > 0} onOpenChange={(open) => !open && finishClose(null)}>
@@ -346,7 +396,7 @@ export function SheetTabs() {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <Button variant="outline" onClick={() => finishClose(false)}>
+                        <Button variant="ghost" onClick={() => finishClose(false)}>
                             Don’t save
                         </Button>
                         <AlertDialogAction onClick={() => finishClose(true)}>Save</AlertDialogAction>

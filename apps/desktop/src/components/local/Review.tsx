@@ -17,12 +17,7 @@ import { Facts, StepFrame, mono } from './StepFrame';
 
 function Commands({ native }: { native: NativePlan }) {
     return (
-        <pre
-            className={cn(
-                mono,
-                'max-h-48 overflow-auto rounded-md border border-border-soft bg-editor px-3 py-2 leading-5 whitespace-pre-wrap select-text',
-            )}
-        >
+        <pre className={cn(mono, 'panel-fill max-h-48 flex-none overflow-auto px-3 py-2 leading-5 whitespace-pre-wrap select-text')}>
             {native.commands.join('\n')}
             {native.setupSql && `\n\n${native.setupSql}`}
         </pre>
@@ -36,7 +31,7 @@ function ConsentButton({ native, onConfirm }: { native: NativePlan; onConfirm: (
             <AlertDialogTrigger asChild>
                 <Button className="ml-auto">Install…</Button>
             </AlertDialogTrigger>
-            <AlertDialogContent className="data-[size=default]:sm:max-w-xl">
+            <AlertDialogContent className="flex max-h-[calc(100%-2rem)] flex-col data-[size=default]:sm:max-w-xl">
                 <AlertDialogHeader>
                     <AlertDialogTitle>Run these commands?</AlertDialogTitle>
                     <AlertDialogDescription>
@@ -44,14 +39,16 @@ function ConsentButton({ native, onConfirm }: { native: NativePlan; onConfirm: (
                         {native.elevated ? ', and your system asks for administrator approval' : ''}. Passwords are hidden here.
                     </AlertDialogDescription>
                 </AlertDialogHeader>
-                <Commands native={native} />
-                {native.notes.length > 0 && (
-                    <ul className="flex list-disc flex-col gap-1 pl-4 text-fg2">
-                        {native.notes.map((n) => (
-                            <li key={n}>{n}</li>
-                        ))}
-                    </ul>
-                )}
+                <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+                    <Commands native={native} />
+                    {native.notes.length > 0 && (
+                        <ul className="flex list-disc flex-col gap-1 pl-4 text-fg2">
+                            {native.notes.map((n) => (
+                                <li key={n}>{n}</li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
                     <AlertDialogAction onClick={onConfirm}>Run commands</AlertDialogAction>

@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react';
-import { DatabaseIcon } from 'lucide-react';
+import { DatabaseIcon } from '@/lib/icons';
 import type { Engine } from '@/bindings';
 import { cn } from '@/lib/utils';
 

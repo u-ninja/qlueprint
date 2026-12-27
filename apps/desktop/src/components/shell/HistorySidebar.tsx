@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Clipboard, Ellipsis, FileCode2, Filter, Info, Play, Trash2 } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { DeleteIcon, FilterIcon, MoreIcon } from '@/lib/icons';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -12,10 +12,13 @@ import {
     AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Group, GroupRow } from '@/components/ui/group';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useFieldChecks } from '@/lib/use-field-checks';
 import { filterHistory, useHistory, type HistoryFilter, type HistoryStatus, type QueryHistoryEntry } from '@/stores/history';
 import { errorMessage, useConnections } from '@/stores/connections';
 import { useQuery } from '@/stores/query';
@@ -63,8 +66,20 @@ function queryFilter(text: string, filters: Filters): HistoryFilter {
     };
 }
 
-function formatTime(timestamp: string) {
-    return new Date(timestamp).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+// Made once: a row needs several, and a full history has a thousand rows
+const full = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'short' });
+const clock = new Intl.DateTimeFormat([], { timeStyle: 'short' });
+const dayMonth = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' });
+const dayMonthYear = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' });
+
+const formatTime = (timestamp: string) => full.format(new Date(timestamp));
+
+/** The time today, else the day; the year only when it isn't this one */
+function shortTime(timestamp: string) {
+    const date = new Date(timestamp);
+    const now = new Date();
+    if (date.toDateString() === now.toDateString()) return clock.format(date);
+    return (date.getFullYear() === now.getFullYear() ? dayMonth : dayMonthYear).format(date);
 }
 
 function formatDuration(durationMs: number) {
@@ -92,47 +107,63 @@ function activeFilterCount(filters: Filters) {
     ].filter(Boolean).length;
 }
 
-function HistoryDetails({ entry, onClose }: { entry: QueryHistoryEntry | null; onClose: () => void }) {
+function HistoryDetails({
+    entry,
+    onClose,
+    returnTo,
+}: {
+    entry: QueryHistoryEntry | null;
+    onClose: () => void;
+    /** The row's actions button: the menu item that opened this is gone by then */
+    returnTo: () => HTMLElement | null;
+}) {
     return (
         <Dialog open={entry !== null} onOpenChange={(open) => !open && onClose()}>
             {entry && (
-                <DialogContent className="sm:max-w-xl">
+                <DialogContent
+                    className="flex max-h-[calc(100%-2rem)] flex-col sm:max-w-xl"
+                    onCloseAutoFocus={(e) => {
+                        e.preventDefault();
+                        returnTo()?.focus();
+                    }}
+                >
                     <DialogHeader>
                         <DialogTitle>Query execution</DialogTitle>
                         <DialogDescription>
                             {entry.status === 'success' ? 'Succeeded' : 'Failed'} · {entry.connectionLabel} · {formatTime(entry.timestamp)}
                         </DialogDescription>
                     </DialogHeader>
-                    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
-                        <dt className="text-fg3">Database</dt>
-                        <dd className="min-w-0 truncate">{entry.database ?? 'Connection default'}</dd>
-                        <dt className="text-fg3">Duration</dt>
-                        <dd>{formatDuration(entry.durationMs)}</dd>
-                        {entry.rows !== null && (
-                            <>
-                                <dt className="text-fg3">Rows</dt>
-                                <dd>{entry.rows.toLocaleString()}</dd>
-                            </>
+                    <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
+                            <dt className="text-fg3">Database</dt>
+                            <dd className="min-w-0 truncate">{entry.database ?? 'Connection default'}</dd>
+                            <dt className="text-fg3">Duration</dt>
+                            <dd>{formatDuration(entry.durationMs)}</dd>
+                            {entry.rows !== null && (
+                                <>
+                                    <dt className="text-fg3">Rows</dt>
+                                    <dd>{entry.rows.toLocaleString()}</dd>
+                                </>
+                            )}
+                            {entry.rowsAffected !== null && (
+                                <>
+                                    <dt className="text-fg3">Rows affected</dt>
+                                    <dd>{entry.rowsAffected.toLocaleString()}</dd>
+                                </>
+                            )}
+                        </dl>
+                        {entry.status === 'failure' && (
+                            <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger select-text">
+                                {entry.failureMessage}
+                            </p>
                         )}
-                        {entry.rowsAffected !== null && (
-                            <>
-                                <dt className="text-fg3">Rows affected</dt>
-                                <dd>{entry.rowsAffected.toLocaleString()}</dd>
-                            </>
-                        )}
-                    </dl>
-                    {entry.status === 'failure' && (
-                        <p role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger select-text">
-                            {entry.failureMessage}
-                        </p>
-                    )}
-                    <pre className="max-h-64 overflow-auto rounded-md surface-recessed px-3 py-2 font-mono text-xs whitespace-pre-wrap select-text">
-                        {entry.sql}
-                    </pre>
-                    <DialogFooter>
+                        <pre className="panel-fill max-h-64 flex-none overflow-auto px-3 py-2 font-mono text-xs whitespace-pre-wrap select-text">
+                            {entry.sql}
+                        </pre>
+                    </div>
+                    <DialogFooter className="flex-none">
                         <Button
-                            variant="outline"
-                            size="sm"
+                            variant="ghost"
                             onClick={() => {
                                 useQuery.getState().openQuery({
                                     sql: entry.sql,
@@ -142,7 +173,7 @@ function HistoryDetails({ entry, onClose }: { entry: QueryHistoryEntry | null; o
                                 onClose();
                             }}
                         >
-                            <FileCode2 aria-hidden /> Open in new tab
+                            Open in new tab
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -158,7 +189,7 @@ function HistoryRow({
     onCopy,
 }: {
     entry: QueryHistoryEntry;
-    onDetails: () => void;
+    onDetails: (from: HTMLElement | null) => void;
     onRerun: () => void;
     onCopy: () => void;
 }) {
@@ -168,9 +199,10 @@ function HistoryRow({
             connectionId: entry.connectionId,
             database: entry.database,
         });
+    const actions = useRef<HTMLButtonElement>(null);
 
     return (
-        <li className="flex items-start gap-1 border-b border-border-soft py-2 last:border-b-0">
+        <li className="group flex items-start gap-1 rounded-lg px-2 py-1.5 [contain-intrinsic-size:auto_3rem] [content-visibility:auto] hover:bg-fill">
             <button
                 type="button"
                 className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
@@ -178,37 +210,46 @@ function HistoryRow({
             >
                 <span className="flex min-w-0 items-center gap-1.5">
                     <span aria-hidden className={`size-1.5 flex-none rounded-full ${entry.status === 'success' ? 'bg-success' : 'bg-danger'}`} />
-                    <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg2" title={entry.sql}>
-                        {entry.sql.replace(/\s+/g, ' ')}
+                    <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg2" title={entry.sql.slice(0, 1000)}>
+                        {entry.sql.slice(0, 300).replace(/\s+/g, ' ')}
                     </span>
                 </span>
-                <span className="mt-1 block truncate pl-3 text-[10px] text-fg3" title={entrySummary(entry)}>
-                    {entry.status === 'success' ? 'Succeeded' : 'Failed'} · {entrySummary(entry)}
+                <span
+                    className="mt-1 flex min-w-0 gap-1 pl-3 text-[10px] text-fg3"
+                    title={`${entry.status === 'success' ? 'Succeeded' : 'Failed'} · ${entrySummary(entry)}`}
+                >
+                    <span className={entry.status === 'success' ? 'sr-only' : 'flex-none'}>
+                        {entry.status === 'success' ? 'Succeeded' : 'Failed ·'}
+                    </span>
+                    <span className="min-w-0 truncate">{entry.connectionLabel}</span>
+                    <span className="flex-none">· {shortTime(entry.timestamp)}</span>
                 </span>
             </button>
             <Popover>
                 <PopoverTrigger asChild>
                     <Button
+                        ref={actions}
                         variant="ghost"
-                        size="icon-sm"
+                        size="icon"
+                        className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
                         aria-label={`Actions for query from ${entry.connectionLabel} at ${formatTime(entry.timestamp)}`}
                         title="Query actions"
                     >
-                        <Ellipsis aria-hidden />
+                        <MoreIcon aria-hidden />
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent side="right" className="flex w-48 flex-col gap-1 p-1.5">
-                    <Button variant="ghost" size="sm" className="justify-start" onClick={open}>
-                        <FileCode2 aria-hidden /> Open in new tab
+                    <Button variant="ghost" className="justify-start" onClick={open}>
+                        Open in new tab
                     </Button>
-                    <Button variant="ghost" size="sm" className="justify-start" onClick={onRerun}>
-                        <Play aria-hidden /> Run again
+                    <Button variant="ghost" className="justify-start" onClick={onRerun}>
+                        Run again
                     </Button>
-                    <Button variant="ghost" size="sm" className="justify-start" onClick={onCopy}>
-                        <Clipboard aria-hidden /> Copy SQL
+                    <Button variant="ghost" className="justify-start" onClick={onCopy}>
+                        Copy SQL
                     </Button>
-                    <Button variant="ghost" size="sm" className="justify-start" onClick={onDetails}>
-                        <Info aria-hidden /> Execution details
+                    <Button variant="ghost" className="justify-start" onClick={() => onDetails(actions.current)}>
+                        Execution details
                     </Button>
                 </PopoverContent>
             </Popover>
@@ -242,6 +283,16 @@ export function HistorySidebar() {
     }, [entries, savedConnections]);
     const visible = useMemo(() => filterHistory(entries, queryFilter(text, filters)), [entries, text, filters]);
     const filterCount = activeFilterCount(filters);
+    const detailsFrom = useRef<HTMLElement | null>(null);
+    const search = useRef<HTMLInputElement>(null);
+    const min = numberBound(filters.minDuration);
+    const max = numberBound(filters.maxDuration);
+    const checks = useFieldChecks<'min' | 'max'>({
+        min: filters.minDuration !== '' && min === null && 'Enter milliseconds, 0 or more.',
+        max:
+            filters.maxDuration !== '' &&
+            (max === null ? 'Enter milliseconds, 0 or more.' : min !== null && max < min && 'Make this no less than the minimum.'),
+    });
 
     async function copy(entry: QueryHistoryEntry) {
         setActionError(null);
@@ -288,118 +339,112 @@ export function HistorySidebar() {
         <div className="flex min-h-0 flex-1 flex-col gap-2 px-2.5 pb-2">
             <div className="flex items-center gap-1.5">
                 <Input
+                    ref={search}
                     value={text}
                     onChange={(event) => setText(event.target.value)}
                     aria-label="Search query history"
                     placeholder="Search history"
-                    className="h-7 text-xs"
                 />
                 <Popover>
                     <PopoverTrigger asChild>
                         <Button
-                            variant="outline"
-                            size="sm"
+                            variant="ghost"
                             aria-label={`History filters${filterCount ? `, ${filterCount} active` : ''}`}
                             title={`History filters${filterCount ? ` · ${filterCount} active` : ''}`}
                         >
-                            <Filter aria-hidden />
+                            <FilterIcon aria-hidden />
                             {filterCount > 0 && <span className="text-xs">{filterCount}</span>}
                         </Button>
                     </PopoverTrigger>
-                    <PopoverContent side="right" className="grid w-64 gap-3">
-                        <div className="grid gap-1.5">
-                            <label htmlFor="history-connection" className="text-xs text-fg3">
-                                Connection
-                            </label>
-                            <Select value={filters.connectionId} onValueChange={(connectionId) => setFilters((s) => ({ ...s, connectionId }))}>
-                                <SelectTrigger id="history-connection" size="sm">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent position="popper">
-                                    <SelectItem value="all">All connections</SelectItem>
-                                    {connectionOptions.map((connection) => (
-                                        <SelectItem key={connection.value} value={connection.value}>
-                                            {connection.label}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                    <PopoverContent side="right" className="grid w-72 gap-3">
+                        <Group>
+                            <GroupRow label="Connection">
+                                <Select value={filters.connectionId} onValueChange={(connectionId) => setFilters((s) => ({ ...s, connectionId }))}>
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent position="popper">
+                                        <SelectItem value="all">All connections</SelectItem>
+                                        {connectionOptions.map((connection) => (
+                                            <SelectItem key={connection.value} value={connection.value}>
+                                                {connection.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </GroupRow>
+                            <GroupRow label="Status">
+                                <Select
+                                    value={filters.status}
+                                    onValueChange={(status) =>
+                                        setFilters((s) => ({
+                                            ...s,
+                                            status: status === 'success' || status === 'failure' ? status : 'all',
+                                        }))
+                                    }
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent position="popper">
+                                        <SelectItem value="all">All statuses</SelectItem>
+                                        <SelectItem value="success">Succeeded</SelectItem>
+                                        <SelectItem value="failure">Failed</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </GroupRow>
+                        </Group>
+                        <Group heading="Date">
+                            {(['from', 'to'] as const).map((end) => (
+                                <GroupRow key={end} label={end === 'from' ? 'From' : 'To'}>
+                                    <DatePicker
+                                        label={end === 'from' ? 'From' : 'To'}
+                                        value={filters[end]}
+                                        onChange={(day) => setFilters((s) => ({ ...s, [end]: day }))}
+                                    />
+                                </GroupRow>
+                            ))}
+                        </Group>
+                        <Group heading="Duration in ms">
+                            {(['min', 'max'] as const).map((end) => (
+                                <GroupRow key={end} label={end === 'min' ? 'At least' : 'At most'} error={checks.errorOf(end)}>
+                                    <Input
+                                        {...checks.field(end)}
+                                        inputMode="numeric"
+                                        autoComplete="off"
+                                        value={filters[`${end}Duration`]}
+                                        onChange={(event) => setFilters((s) => ({ ...s, [`${end}Duration`]: event.target.value }))}
+                                    />
+                                </GroupRow>
+                            ))}
+                        </Group>
+                        <div className="grid" {...checks.footer}>
+                            <Button variant="ghost" onClick={() => setFilters(initialFilters)}>
+                                Clear filters
+                            </Button>
                         </div>
-                        <div className="grid gap-1.5">
-                            <label htmlFor="history-status" className="text-xs text-fg3">
-                                Status
-                            </label>
-                            <Select
-                                value={filters.status}
-                                onValueChange={(status) =>
-                                    setFilters((s) => ({
-                                        ...s,
-                                        status: status === 'success' || status === 'failure' ? status : 'all',
-                                    }))
-                                }
-                            >
-                                <SelectTrigger id="history-status" size="sm">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent position="popper">
-                                    <SelectItem value="all">All statuses</SelectItem>
-                                    <SelectItem value="success">Succeeded</SelectItem>
-                                    <SelectItem value="failure">Failed</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <label className="grid gap-1.5 text-xs text-fg3">
-                                From
-                                <Input
-                                    type="date"
-                                    value={filters.from}
-                                    onChange={(event) => setFilters((s) => ({ ...s, from: event.target.value }))}
-                                />
-                            </label>
-                            <label className="grid gap-1.5 text-xs text-fg3">
-                                To
-                                <Input type="date" value={filters.to} onChange={(event) => setFilters((s) => ({ ...s, to: event.target.value }))} />
-                            </label>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <label className="grid gap-1.5 text-xs text-fg3">
-                                Min duration (ms)
-                                <Input
-                                    type="number"
-                                    min={0}
-                                    value={filters.minDuration}
-                                    onChange={(event) => setFilters((s) => ({ ...s, minDuration: event.target.value }))}
-                                />
-                            </label>
-                            <label className="grid gap-1.5 text-xs text-fg3">
-                                Max duration (ms)
-                                <Input
-                                    type="number"
-                                    min={0}
-                                    value={filters.maxDuration}
-                                    onChange={(event) => setFilters((s) => ({ ...s, maxDuration: event.target.value }))}
-                                />
-                            </label>
-                        </div>
-                        <Button variant="outline" size="sm" onClick={() => setFilters(initialFilters)}>
-                            Clear filters
-                        </Button>
                     </PopoverContent>
                 </Popover>
                 <AlertDialog>
                     <AlertDialogTrigger asChild>
                         <Button
                             variant="ghost"
-                            size="icon-sm"
+                            size="icon"
                             aria-label="Clear query history"
                             title="Clear query history"
                             disabled={entries.length === 0}
                         >
-                            <Trash2 aria-hidden />
+                            <DeleteIcon aria-hidden />
                         </Button>
                     </AlertDialogTrigger>
-                    <AlertDialogContent>
+                    <AlertDialogContent
+                        onCloseAutoFocus={(e) => {
+                            // Once cleared, the button that opened this is disabled
+                            if (useHistory.getState().entries.some((entry) => entry.workspaceId === workspaceId)) return;
+                            e.preventDefault();
+                            search.current?.focus();
+                        }}
+                    >
                         <AlertDialogHeader>
                             <AlertDialogTitle>Clear query history?</AlertDialogTitle>
                             <AlertDialogDescription>
@@ -410,7 +455,7 @@ export function HistorySidebar() {
                         <AlertDialogFooter>
                             <AlertDialogCancel>Cancel</AlertDialogCancel>
                             <AlertDialogAction
-                                variant="destructive"
+                                variant="destructive-solid"
                                 onClick={() => {
                                     clearHistory(workspaceId);
                                     setSelected(null);
@@ -441,7 +486,10 @@ export function HistorySidebar() {
                             <HistoryRow
                                 key={entry.id}
                                 entry={entry}
-                                onDetails={() => setSelected(entry)}
+                                onDetails={(from) => {
+                                    detailsFrom.current = from;
+                                    setSelected(entry);
+                                }}
                                 onRerun={() => void rerun(entry)}
                                 onCopy={() => void copy(entry)}
                             />
@@ -453,7 +501,7 @@ export function HistorySidebar() {
                     </p>
                 )}
             </div>
-            <HistoryDetails entry={selected} onClose={() => setSelected(null)} />
+            <HistoryDetails entry={selected} onClose={() => setSelected(null)} returnTo={() => detailsFrom.current} />
         </div>
     );
 }

@@ -3,28 +3,22 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import { Slot } from 'radix-ui';
 
+// One solid button per area; everything else is plain text or an icon, filled only when pointed at
 const buttonVariants = cva(
-    "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity] duration-100 outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+    "group/button inline-flex shrink-0 items-center justify-center rounded-md text-sm font-medium whitespace-nowrap transition-[color,background-color,opacity] duration-100 select-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
     {
         variants: {
             variant: {
-                default: 'btn-raised btn-primary text-primary-foreground',
-                outline: 'btn-raised text-foreground',
-                secondary: 'btn-raised text-foreground',
-                // Flat until pointed at: for icon-only toolbar buttons
-                ghost: 'not-disabled:hover:bg-muted not-disabled:hover:text-foreground not-disabled:active:bg-muted/70 aria-expanded:bg-muted aria-expanded:text-foreground dark:not-disabled:hover:bg-muted/50',
-                destructive: 'btn-raised btn-danger text-destructive focus-visible:border-destructive/40 focus-visible:ring-destructive/20',
-                link: 'text-primary underline-offset-4 not-disabled:hover:underline',
+                default: 'bg-primary font-semibold text-primary-foreground not-disabled:hover:bg-primary-hover',
+                ghost: 'text-fg2 not-disabled:hover:bg-fill not-disabled:hover:text-foreground not-disabled:active:bg-fill-strong aria-expanded:bg-fill aria-expanded:text-foreground aria-pressed:bg-fill aria-pressed:text-foreground',
+                destructive: 'text-destructive not-disabled:hover:bg-danger-soft not-disabled:active:bg-destructive/20',
+                // Only the last click of something that can't be undone
+                'destructive-solid': 'bg-danger-solid font-semibold text-white not-disabled:hover:bg-danger-solid/90',
+                link: 'text-primary-text underline-offset-4 not-disabled:hover:underline',
             },
             size: {
-                default: 'h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
-                xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-                sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
-                lg: 'h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
-                icon: 'size-8',
-                'icon-xs': "size-6 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
-                'icon-sm': 'size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg',
-                'icon-lg': 'size-9',
+                default: 'h-(--control) gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
+                icon: 'size-(--control)',
             },
         },
         defaultVariants: {
@@ -51,4 +45,8 @@ function Button({
     );
 }
 
-export { Button, buttonVariants };
+/** A 24px icon button inside a row or a field, where the 28px one doesn't fit */
+const iconButton =
+    'grid size-6 flex-none place-items-center rounded-sm text-fg3 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-40';
+
+export { iconButton, Button, buttonVariants };

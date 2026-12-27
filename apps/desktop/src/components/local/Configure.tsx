@@ -1,22 +1,28 @@
-import { useState, type ComponentProps, type ReactNode } from 'react';
-import { Copy, RefreshCw } from 'lucide-react';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { CopyIcon, RefreshIcon } from '@/lib/icons';
 import { commands, type LocalPlan, type Os, type Template } from '@/bindings';
 import { Button } from '@/components/ui/button';
-import { Field } from '@/components/ui/field';
+import { Group, GroupRow } from '@/components/ui/group';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { errorMessage } from '@/stores/connections';
+import { useFieldChecks } from '@/lib/use-field-checks';
 import { cn } from '@/lib/utils';
 import { toRequest, type Draft } from './CreateLocalDialog';
 import { generatePassword } from './stages';
 import { StepFrame, mono } from './StepFrame';
 
-function TextField({ id, label, hint, ...props }: { id: string; label: string; hint?: ReactNode } & ComponentProps<typeof Input>) {
+function TextField({
+    id,
+    label,
+    hint,
+    error,
+    ...props
+}: { id: string; label: string; hint?: ReactNode; error?: string } & ComponentProps<typeof Input>) {
     return (
-        <Field id={id} label={label} hint={hint}>
+        <GroupRow id={id} label={label} hint={hint} error={error}>
             <Input id={id} spellCheck={false} autoComplete="off" {...props} />
-        </Field>
+        </GroupRow>
     );
 }
 
@@ -36,44 +42,41 @@ function PasswordField({
 }) {
     const [copied, setCopied] = useState(false);
     return (
-        <Field id={id} label={label} hint={hint}>
-            <div className="flex gap-1.5">
-                <Input
-                    id={id}
-                    value={value}
-                    onChange={(e) => {
-                        setCopied(false);
-                        onChange(e.target.value);
-                    }}
-                    spellCheck={false}
-                    autoComplete="new-password"
-                    className={cn(mono, 'min-w-0 flex-1')}
-                />
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    aria-label={copied ? 'Copied' : `Copy ${label.toLowerCase()}`}
-                    title={copied ? 'Copied' : 'Copy'}
-                    onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true))}
-                >
-                    <Copy aria-hidden />
-                </Button>
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    aria-label={`Generate a new ${label.toLowerCase()}`}
-                    title="Generate a new one"
-                    onClick={() => {
-                        setCopied(false);
-                        onChange(generatePassword());
-                    }}
-                >
-                    <RefreshCw aria-hidden />
-                </Button>
-            </div>
-        </Field>
+        <GroupRow id={id} label={label} hint={hint}>
+            <Input
+                value={value}
+                onChange={(e) => {
+                    setCopied(false);
+                    onChange(e.target.value);
+                }}
+                spellCheck={false}
+                autoComplete="new-password"
+                className={mono}
+            />
+            <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={copied ? 'Copied' : `Copy ${label.toLowerCase()}`}
+                title={copied ? 'Copied' : 'Copy'}
+                onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true))}
+            >
+                <CopyIcon aria-hidden />
+            </Button>
+            <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Generate a new ${label.toLowerCase()}`}
+                title="Generate a new one"
+                onClick={() => {
+                    setCopied(false);
+                    onChange(generatePassword());
+                }}
+            >
+                <RefreshIcon aria-hidden />
+            </Button>
+        </GroupRow>
     );
 }
 
@@ -96,7 +99,15 @@ export function Configure(props: {
     const rootUser = template.hasRootPassword && draft.user.toLowerCase() === 'root';
     const rootPassword = !rootUser && (template.hasRootPassword ? !native || os === 'windows' : native && os === 'windows');
 
+    const checks = useFieldChecks<'database' | 'user' | 'port'>({
+        database: !draft.database.trim() && (server ? 'Enter a name for the database.' : 'Enter a name for the file.'),
+        user: server && !draft.user.trim() && 'Enter the user name to create.',
+        port: server && !(draft.port >= 1024 && draft.port <= 65535) && 'Choose a port from 1024 to 65535.',
+    });
+    const form = useRef<HTMLFormElement>(null);
+
     async function next() {
+        if (!checks.check(form.current)) return;
         setChecking(true);
         setError('');
         try {
@@ -123,6 +134,7 @@ export function Configure(props: {
                     ? `${native ? 'Native install' : 'Docker container'} on 127.0.0.1. Defaults are filled in; change what you need.`
                     : 'A database file in QluePrint’s app data folder. The review shows the full path.'
             }
+            footerProps={checks.footer}
             footer={
                 <>
                     <Button variant="ghost" onClick={onBack}>
@@ -135,47 +147,83 @@ export function Configure(props: {
             }
         >
             <form
-                className="grid grid-cols-2 gap-x-3 gap-y-3"
+                ref={form}
+                noValidate
+                className="flex flex-col gap-3"
                 onSubmit={(e) => {
                     e.preventDefault();
                     void next();
                 }}
             >
                 {server && (
-                    <div className="col-span-2 grid gap-1.5">
-                        <span id="local-version" className="text-sm font-medium">
-                            Version
-                        </span>
-                        <div role="radiogroup" aria-labelledby="local-version" className="flex w-fit rounded-lg p-0.5 ring-1 ring-border">
-                            {template.versions.map((v) => (
-                                <button
-                                    key={v.id}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={draft.version === v.id}
-                                    onClick={() => change({ version: v.id })}
-                                    className={cn(
-                                        'rounded-md px-3 py-1 text-fg3 transition-colors hover:text-foreground',
-                                        draft.version === v.id && 'bg-muted text-foreground',
-                                    )}
-                                >
-                                    {native ? v.id : v.tag}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
+                    <Group heading="Server">
+                        <GroupRow label="Version" id="local-version">
+                            <div role="radiogroup" aria-label="Version" className="flex flex-wrap gap-0.5">
+                                {template.versions.map((v) => (
+                                    <button
+                                        key={v.id}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={draft.version === v.id}
+                                        onClick={() => change({ version: v.id })}
+                                        className={cn(
+                                            'h-(--control) rounded-md px-3 text-fg2 transition-colors outline-none hover:bg-fill hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70',
+                                            draft.version === v.id && 'bg-fill-strong font-semibold text-foreground',
+                                        )}
+                                    >
+                                        {native ? v.id : v.tag}
+                                    </button>
+                                ))}
+                            </div>
+                        </GroupRow>
+                        <TextField
+                            id="local-port"
+                            label="Port"
+                            type="number"
+                            min={1024}
+                            max={65535}
+                            {...checks.field('port')}
+                            error={checks.errorOf('port')}
+                            value={draft.port}
+                            onChange={(e) => change({ port: Number(e.target.value) })}
+                            className={mono}
+                            hint={native && os !== 'windows' ? 'Native installs use the default port.' : undefined}
+                        />
+                        {!native && (
+                            <TextField
+                                id="local-container"
+                                label="Container name"
+                                value={draft.containerName}
+                                placeholder={`qlueprint-${draft.engine}-${draft.port}`}
+                                onChange={(e) => change({ containerName: e.target.value })}
+                                className={mono}
+                            />
+                        )}
+                    </Group>
                 )}
-                <TextField
-                    id="local-database"
-                    label={server ? 'Database name' : 'File name'}
-                    value={draft.database}
-                    onChange={(e) => change({ database: e.target.value })}
-                    hint={server ? undefined : `Saved as ${draft.database || '…'}.db`}
-                    required
-                />
-                {server && <TextField id="local-user" label="User" value={draft.user} onChange={(e) => change({ user: e.target.value })} required />}
-                {server && (
-                    <div className="col-span-2">
+                <Group heading={server ? 'Sign in' : undefined}>
+                    <TextField
+                        id="local-database"
+                        label={server ? 'Database name' : 'File name'}
+                        {...checks.field('database')}
+                        error={checks.errorOf('database')}
+                        value={draft.database}
+                        onChange={(e) => change({ database: e.target.value })}
+                        hint={server ? undefined : `Saved as ${draft.database || '…'}.db`}
+                        required
+                    />
+                    {server && (
+                        <TextField
+                            id="local-user"
+                            label="User"
+                            {...checks.field('user')}
+                            error={checks.errorOf('user')}
+                            value={draft.user}
+                            onChange={(e) => change({ user: e.target.value })}
+                            required
+                        />
+                    )}
+                    {server && (
                         <PasswordField
                             id="local-password"
                             label="Password"
@@ -183,10 +231,8 @@ export function Configure(props: {
                             onChange={(password) => change({ password })}
                             hint="Generated for you, or clear it for a login without a password. It goes into your system’s credential store, never into a file."
                         />
-                    </div>
-                )}
-                {server && rootPassword && (
-                    <div className="col-span-2">
+                    )}
+                    {server && rootPassword && (
                         <PasswordField
                             id="local-root-password"
                             label={native ? 'Admin password' : 'Root password'}
@@ -198,44 +244,19 @@ export function Configure(props: {
                                     : 'For the root account, or clear it to leave root without a password. Copy it now: QluePrint doesn’t show it again.'
                             }
                         />
-                    </div>
-                )}
-                {server && (
-                    <TextField
-                        id="local-port"
-                        label="Port"
-                        type="number"
-                        min={1024}
-                        max={65535}
-                        value={draft.port}
-                        onChange={(e) => change({ port: Number(e.target.value) })}
-                        className={mono}
-                        hint={native && os !== 'windows' ? 'Native installs use the default port.' : undefined}
-                    />
-                )}
-                {server && !native && (
-                    <TextField
-                        id="local-container"
-                        label="Container name"
-                        value={draft.containerName}
-                        placeholder={`qlueprint-${draft.engine}-${draft.port}`}
-                        onChange={(e) => change({ containerName: e.target.value })}
-                        className={mono}
-                    />
-                )}
-                <div className="col-span-2 flex items-center justify-between gap-3 pt-1">
-                    <Label htmlFor="local-sample" className="flex flex-col items-start gap-0.5 font-normal">
-                        Sample data
-                        <span className="text-xs text-fg3">Customers, products, orders and employees, plus example queries</span>
-                    </Label>
-                    <Switch id="local-sample" checked={draft.sampleData} onCheckedChange={(sampleData) => change({ sampleData })} />
-                </div>
+                    )}
+                </Group>
+                <Group>
+                    <GroupRow wide id="local-sample" label="Sample data" hint="Customers, products, orders and employees, plus example queries">
+                        <Switch checked={draft.sampleData} onCheckedChange={(sampleData) => change({ sampleData })} />
+                    </GroupRow>
+                </Group>
                 {/* Enter submits from any field */}
                 <button type="submit" hidden />
             </form>
 
             {(error || plan) && (
-                <div role="alert" className="mt-4 flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-3">
+                <div role="alert" className="mt-3 flex flex-col gap-2 rounded-lg bg-danger-soft p-3">
                     {error && <p className="text-danger">{error}</p>}
                     {plan?.blockers.map((b) => (
                         <p key={b} className="text-danger">
@@ -243,14 +264,14 @@ export function Configure(props: {
                         </p>
                     ))}
                     {plan?.suggestedPort != null && (
-                        <Button variant="outline" size="sm" className="w-fit" onClick={() => change({ port: plan.suggestedPort! })}>
+                        <Button variant="ghost" className="w-fit" onClick={() => change({ port: plan.suggestedPort! })}>
                             Use port {plan.suggestedPort}
                         </Button>
                     )}
                     {plan?.native && !plan.native.supported && plan.native.commands.length > 0 && (
                         <>
                             <p className="text-fg2">To set it up yourself:</p>
-                            <pre className={cn(mono, 'rounded-md bg-editor px-3 py-2 whitespace-pre-wrap select-text')}>
+                            <pre className={cn(mono, 'rounded-md bg-sheet px-3 py-2 whitespace-pre-wrap select-text')}>
                                 {plan.native.commands.join('\n')}
                             </pre>
                         </>

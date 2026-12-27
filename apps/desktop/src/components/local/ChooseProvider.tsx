@@ -1,15 +1,15 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { RotateCw } from 'lucide-react';
 import type { CommandError, Discovery, DockerStatus, LocalLogin, LocalTarget, Os, Provider, Template } from '@/bindings';
 import { commands } from '@/bindings';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Group, GroupRow } from '@/components/ui/group';
 import { StatusDot } from '@/components/shell/StatusDot';
 import { errorMessage, type ConnectionState } from '@/stores/connections';
 import { openConnection, useLocal } from '@/stores/local';
 import { engineName } from '@/lib/engines';
+import { useFieldChecks } from '@/lib/use-field-checks';
 import { cn } from '@/lib/utils';
 import { StepFrame, mono } from './StepFrame';
 
@@ -20,8 +20,8 @@ const whyDocker =
 
 function DockerState({ status, discovering, onRetry }: { status: DockerStatus | null; discovering: boolean; onRetry: () => void }) {
     const retry = (
-        <Button variant="outline" size="sm" onClick={onRetry} disabled={discovering}>
-            <RotateCw aria-hidden className={cn(discovering && 'animate-spin')} /> {discovering ? 'Checking…' : 'Check again'}
+        <Button variant="ghost" onClick={onRetry} disabled={discovering}>
+            {discovering ? 'Checking…' : 'Check again'}
         </Button>
     );
     if (!status) {
@@ -49,7 +49,7 @@ function DockerState({ status, discovering, onRetry }: { status: DockerStatus | 
               ? 'Docker refused this user.'
               : 'Docker is installed but not running. Start Docker Desktop (or the docker service), then check again.';
     return (
-        <div className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-3">
+        <div className="panel-fill flex flex-col gap-2 p-3">
             <p className="flex items-center gap-2 font-medium">
                 <StatusDot state="failed" />
                 {headline}
@@ -57,11 +57,7 @@ function DockerState({ status, discovering, onRetry }: { status: DockerStatus | 
             <p className="text-fg2">{whyDocker}</p>
             {status.detail && <p className={cn(mono, 'text-fg3 wrap-anywhere')}>{status.detail}</p>}
             <div className="flex gap-2">
-                {status.problem === 'not_installed' && (
-                    <Button size="sm" onClick={() => void openUrl(status.installUrl)}>
-                        {installName}
-                    </Button>
-                )}
+                {status.problem === 'not_installed' && <Button onClick={() => void openUrl(status.installUrl)}>{installName}</Button>}
                 {retry}
             </div>
         </div>
@@ -85,8 +81,8 @@ function ProviderOption(props: {
             disabled={disabled}
             onClick={() => onChoose(value)}
             className={cn(
-                'flex flex-1 flex-col items-start gap-0.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none disabled:opacity-50',
-                current === value ? 'border-primary bg-primary-soft' : 'border-border-soft hover:border-border hover:bg-hover',
+                'flex flex-1 flex-col items-start gap-0.5 rounded-lg px-3 py-2 text-left inset-ring-1 inset-ring-edge transition-colors focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none disabled:opacity-50',
+                current === value ? 'bg-primary-soft' : 'not-disabled:hover:bg-fill',
             )}
         >
             <span className="font-medium">{title}</span>
@@ -97,34 +93,34 @@ function ProviderOption(props: {
 
 /** Credentials for a server whose password QluePrint couldn't recover */
 function LoginForm({ defaults, pending, onSubmit }: { defaults: LocalLogin; pending: boolean; onSubmit: (login: LocalLogin) => void }) {
+    const [user, setUser] = useState(defaults.user);
+    const checks = useFieldChecks<'user'>({ user: !user.trim() && 'Enter the user name to sign in with.' });
+    const form = useRef<HTMLFormElement>(null);
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (!checks.check(form.current)) return;
         const data = new FormData(event.currentTarget);
         const text = (name: string) => String(data.get(name) ?? '');
-        onSubmit({ user: text('user'), password: text('password'), database: text('database') });
+        onSubmit({ user, password: text('password'), database: text('database') });
     }
     return (
-        <form onSubmit={submit} className="mt-2 grid grid-cols-3 items-end gap-2">
-            {(['user', 'password', 'database'] as const).map((name) => (
-                <div key={name} className="grid gap-1">
-                    <Label htmlFor={`existing-${name}`} className="text-xs font-normal text-fg3 capitalize">
-                        {name}
-                    </Label>
-                    <Input
-                        id={`existing-${name}`}
-                        name={name}
-                        type={name === 'password' ? 'password' : 'text'}
-                        defaultValue={name === 'password' ? '' : defaults[name]}
-                        autoComplete={name === 'password' ? 'current-password' : 'off'}
-                        spellCheck={false}
-                        required={!['database', 'password'].includes(name)}
-                        className="h-7"
-                    />
-                </div>
-            ))}
-            <Button type="submit" size="sm" disabled={pending} className="col-start-3 justify-self-end">
-                {pending ? 'Connecting…' : 'Connect'}
-            </Button>
+        <form ref={form} noValidate onSubmit={submit} className="mt-2 grid gap-2">
+            <Group>
+                <GroupRow label="User" error={checks.errorOf('user')}>
+                    <Input {...checks.field('user')} value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" spellCheck={false} />
+                </GroupRow>
+                <GroupRow label="Password">
+                    <Input name="password" type="password" autoComplete="current-password" />
+                </GroupRow>
+                <GroupRow label="Database">
+                    <Input name="database" defaultValue={defaults.database} autoComplete="off" spellCheck={false} />
+                </GroupRow>
+            </Group>
+            <div className="flex justify-end" {...checks.footer}>
+                <Button type="submit" disabled={pending}>
+                    {pending ? 'Connecting…' : 'Connect'}
+                </Button>
+            </div>
         </form>
     );
 }
@@ -162,14 +158,14 @@ function Existing(props: {
     }
 
     return (
-        <li className="border-b border-border-soft py-2 last:border-b-0">
+        <li className="py-1.5">
             <div className="flex items-center gap-2">
                 <StatusDot state={state} />
                 <span className="min-w-0 flex-1 truncate">{name}</span>
                 <span className={cn(mono, 'flex-none text-fg3')}>{meta}</span>
                 {action ??
                     (target && !asking && (
-                        <Button variant="outline" size="xs" disabled={pending} onClick={() => (askFirst ? setAsking(true) : void connect(null))}>
+                        <Button variant="ghost" disabled={pending} onClick={() => (askFirst ? setAsking(true) : void connect(null))}>
                             {pending ? 'Connecting…' : 'Connect'}
                         </Button>
                     ))}
@@ -189,8 +185,7 @@ function CopyCommand({ command }: { command: string }) {
     const [copied, setCopied] = useState(false);
     return (
         <Button
-            variant="outline"
-            size="xs"
+            variant="ghost"
             title="Copy the command; QluePrint only changes containers it created"
             onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))}
         >
@@ -224,7 +219,7 @@ function OnThisMachine({ template, discovery, onChanged }: { template: Template;
                 const running = c.state === 'running';
                 const stoppedAction =
                     c.managed && c.instanceId ? (
-                        <Button variant="outline" size="xs" disabled={starting === c.instanceId} onClick={() => void start(c.instanceId!)}>
+                        <Button variant="ghost" disabled={starting === c.instanceId} onClick={() => void start(c.instanceId!)}>
                             {starting === c.instanceId ? 'Starting…' : 'Start'}
                         </Button>
                     ) : (

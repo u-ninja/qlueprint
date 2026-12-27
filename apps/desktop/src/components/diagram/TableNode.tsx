@@ -1,6 +1,6 @@
 import { createContext, memo, useContext } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import { KeyRound, Link2, Network, Plus, Table2 } from 'lucide-react';
+import { KeyIcon, LinkIcon, TableIcon } from '@/lib/icons';
 import {
     ContextMenu,
     ContextMenuContent,
@@ -9,7 +9,7 @@ import {
     ContextMenuSeparator,
     ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import { menuKey } from '@/components/shell/Explorer';
+import { menuKey } from '@/components/shell/tree';
 import { cn, count } from '@/lib/utils';
 import { FOOTER, HEADER, NODE_WIDTH, ROW, type GraphColumn, type GraphTable, type Mark, type Target } from '@/lib/schema-graph';
 import { useQuery } from '@/stores/query';
@@ -30,9 +30,9 @@ const markClass: Record<Mark, string> = {
 
 const keyIcon = (key: string | null) =>
     key === 'PK' ? (
-        <KeyRound className="size-3 text-primary-text" aria-label="Primary key" />
+        <KeyIcon className="size-3.5 text-primary-text" aria-label="Primary key" />
     ) : key === 'FK' ? (
-        <Link2 className="size-3 text-primary-text" aria-label="Foreign key" />
+        <LinkIcon className="size-3.5 text-primary-text" aria-label="Foreign key" />
     ) : null;
 
 /** Handle ids carry a side so one column can be an edge's end on either edge of its table */
@@ -108,20 +108,20 @@ function TableNodeView({ data }: NodeProps<TableFlowNode>) {
             tabIndex={editable ? 0 : undefined}
             onKeyDown={menuKey}
             style={{ height: HEADER }}
-            className="flex items-center gap-2 rounded-t-[7px] border-b border-border-soft bg-header px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
+            className="flex items-center gap-2 rounded-t-[calc(var(--radius-lg)-1px)] border-b border-border-soft bg-header px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
         >
-            <Table2 className="size-3.5 flex-none text-fg3" aria-hidden />
+            <TableIcon className="size-3.5 flex-none text-fg3" aria-hidden />
             <span className={cn('min-w-0 flex-1 truncate text-[14px] font-medium', table.mark && markClass[table.mark])}>{table.name}</span>
         </div>
     );
     const footerButton =
-        'nodrag nopan flex h-6 items-center gap-1 rounded px-1.5 text-xs text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
+        'nodrag nopan flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
     return (
         <div
             style={{ width: NODE_WIDTH }}
             className={cn(
-                'rounded-lg border bg-surface shadow-sm',
-                table.mark === 'new' ? 'border-pencil' : dropped ? 'border-pencil opacity-70' : focus ? 'border-primary' : 'border-border',
+                'rounded-lg border bg-surface',
+                table.mark === 'new' ? 'border-pencil' : dropped ? 'border-pencil opacity-70' : focus ? 'border-ring' : 'border-fill-strong',
             )}
         >
             {editable ? (
@@ -164,14 +164,14 @@ function TableNodeView({ data }: NodeProps<TableFlowNode>) {
                         onClick={() => useSchemaEdit.getState().openEdit(graph.target, { kind: 'addColumn', table: table.name })}
                         className={footerButton}
                     >
-                        <Plus className="size-3" aria-hidden /> Add column
+                        Add column
                     </button>
                 ) : (
                     <span />
                 )}
                 {connected > 0 && (
                     <button type="button" onClick={showConnected} className={footerButton} title={table.more.join(', ')}>
-                        <Network className="size-3" aria-hidden /> {count(connected, 'more table')}
+                        {count(connected, 'more table')}
                     </button>
                 )}
             </div>

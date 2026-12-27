@@ -27,6 +27,17 @@ export function labelColumnOf(columns: DetailColumn[], keyColumn: string) {
     )?.name;
 }
 
+/**
+ * A cell as it reads: a true-or-false column that stores 1 and 0 (MySQL, SQL Server) says true and
+ * false, as its editor's options do. `options` finds MySQL's tinyint(1), `bool` a result with no editor
+ */
+export function cellText(value: string | null, options?: { value: string | null; label?: string | null }[], bool = false) {
+    const label = options?.find((o) => o.value === value)?.label;
+    if (label != null) return label;
+    if (bool && (value === '1' || value === '0')) return value === '1' ? 'true' : 'false';
+    return value;
+}
+
 // `2026-01-31`, `2026-01-31 09:05:00`, `2026-01-31T09:05:00.123+05:30`: the day, separator, time and what follows it
 const DATED = /^(\d{4}-\d{2}-\d{2})(?:([ T])(\d{2}:\d{2}(?::\d{2})?)(.*))?$/;
 
@@ -56,7 +67,16 @@ const OFFSET = /([+-])(\d{2}):?(\d{2})?$/;
 /** Minutes `tz` is ahead of UTC at the instant `at` (ms) */
 function zoneMinutes(tz: string, at: number) {
     const p = Object.fromEntries(
-        new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+        new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            hourCycle: 'h23',
+            year: 'numeric',
+            month: 'numeric',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: 'numeric',
+            second: 'numeric',
+        })
             .formatToParts(at)
             .map((x) => [x.type, +x.value]),
     );
