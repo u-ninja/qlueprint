@@ -1,14 +1,17 @@
 //! Run the SQL a user typed and return a bounded, display-ready result.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use futures_util::{Stream, TryStreamExt};
 use serde::Serialize;
 use specta::Type;
-use sqlx::mysql::{MySqlQueryResult, MySqlRow};
-use sqlx::postgres::{PgQueryResult, PgRow};
-use sqlx::sqlite::{SqliteQueryResult, SqliteRow};
-use sqlx::{AssertSqlSafe, Column, Either, Row, TypeInfo, ValueRef};
+use sqlx::mysql::{MySqlPool, MySqlQueryResult, MySqlRow};
+use sqlx::postgres::{PgPool, PgQueryResult, PgRow};
+use sqlx::sqlite::{SqlitePool, SqliteQueryResult, SqliteRow};
+use sqlx::{
+    AssertSqlSafe, Column, Either, Executor, Row, SqlSafeStr, Statement, TypeInfo, ValueRef,
+};
 use tauri::State;
 
 use crate::audit::{Audit, Details, EventKind};
@@ -43,6 +46,9 @@ pub struct QueryOutput {
     /// Reading stopped at the row cap and the rest was cancelled (`first_rows`): `rows_affected`
     /// is how many arrived, not the total
     pub(crate) capped: bool,
+    /// Statements finished so far, for `name_columns`
+    #[serde(skip)]
+    pub(crate) statements: usize,
 }
 
 /// One earlier statement's rows, kept like the last one's
@@ -65,6 +71,7 @@ impl QueryOutput {
     pub(crate) fn next_result(&mut self, columns: Vec<ResultColumn>) {
         let done = std::mem::take(self);
         self.earlier = done.earlier;
+        self.statements = done.statements;
         if !done.columns.is_empty() && self.earlier.len() < MAX_RESULT_SETS {
             self.earlier.push(ResultSet {
                 columns: done.columns,
@@ -76,6 +83,12 @@ impl QueryOutput {
         }
         self.columns = columns;
     }
+
+    /// Whether the run was only `statements` long and came back without columns. In a longer
+    /// script the driver can't say which statement's columns it describes.
+    fn lacks_columns(&self, statements: usize) -> bool {
+        self.columns.is_empty() && self.statements == statements
+    }
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -86,6 +99,16 @@ pub struct ResultColumn {
     pub(crate) type_name: String,
     /// How the UI should align and size the column.
     pub(crate) kind: ColumnKind,
+}
+
+impl ResultColumn {
+    fn new(name: &str, type_name: String) -> Self {
+        Self {
+            name: name.to_owned(),
+            kind: ColumnKind::of(&type_name),
+            type_name,
+        }
+    }
 }
 
 /// Display family of a column, decided here where the driver's type info is.
@@ -261,51 +284,116 @@ async fn execute(
     // nothing to sanitize here; values never get spliced into SQL by the app (the database
     // name is quoted by `use_database`).
     let open = connections.get(id)?;
-    let output = match open.pool_for(database.as_deref()).await? {
-        Pool::Mssql(pool) => return crate::mssql::run(&pool, &sql, keep, first_rows).await,
+    match open.pool_for(database.as_deref()).await? {
+        Pool::Mssql(pool) => crate::mssql::run(&pool, &sql, keep, first_rows).await,
         // raw_sql uses Postgres' simple query protocol, which sends every value as text.
-        Pool::Postgres(pool) => {
-            let results = sqlx::raw_sql(AssertSqlSafe(sql)).fetch_many(&pool);
-            collect(
-                results,
-                keep,
-                PgQueryResult::rows_affected,
-                pg_cell,
-                column_type,
-            )
-            .await
-        }
+        Pool::Postgres(pool) => run_postgres(&pool, sql, keep).await.map_err(query_failed),
         // Likewise raw_sql uses MySQL's text protocol. USE goes in the same batch, so it runs on
         // the same connection without an extra round trip; collect drops its empty result.
-        Pool::Mysql(pool) => {
-            let sql = match database {
-                Some(database) => format!("{};\n{sql}", use_database(&database)),
-                None => sql,
-            };
-            let results = sqlx::raw_sql(AssertSqlSafe(sql)).fetch_many(&pool);
-            collect(
-                results,
-                keep,
-                MySqlQueryResult::rows_affected,
-                mysql_cell,
-                column_type,
-            )
+        Pool::Mysql(pool) => run_mysql(&pool, sql, database.as_deref(), keep)
             .await
-        }
-        Pool::Sqlite(pool) => {
-            let results = sqlx::raw_sql(AssertSqlSafe(sql)).fetch_many(&pool);
-            collect(
-                results,
-                keep,
-                SqliteQueryResult::rows_affected,
-                sqlite_cell,
-                sqlite_type,
-            )
-            .await
-        }
+            .map_err(query_failed),
+        Pool::Sqlite(pool) => run_sqlite(&pool, sql, keep).await.map_err(query_failed),
     }
-    .map_err(query_failed)?;
+}
+
+async fn run_postgres(pool: &PgPool, sql: String, keep: usize) -> Result<QueryOutput, sqlx::Error> {
+    let sql = Arc::new(sql);
+    let results = sqlx::raw_sql(AssertSqlSafe(sql.clone())).fetch_many(pool);
+    let mut output = collect(
+        results,
+        keep,
+        PgQueryResult::rows_affected,
+        pg_cell,
+        column_type,
+    )
+    .await?;
+    if output.lacks_columns(1) && output.rows_affected == 0 {
+        name_columns(
+            &mut output,
+            pool.prepare(AssertSqlSafe(sql).into_sql_str()).await,
+        );
+    }
     Ok(output)
+}
+
+async fn run_mysql(
+    pool: &MySqlPool,
+    sql: String,
+    database: Option<&str>,
+    keep: usize,
+) -> Result<QueryOutput, sqlx::Error> {
+    let sql = Arc::new(sql);
+    let prelude = database.map(use_database);
+    let batch = match &prelude {
+        Some(prelude) => Arc::new(format!("{prelude};\n{sql}")),
+        None => sql.clone(),
+    };
+    // One connection throughout: preparing for the column names needs the USE too
+    let mut conn = pool.acquire().await?;
+    let results = sqlx::raw_sql(AssertSqlSafe(batch)).fetch_many(&mut *conn);
+    let mut output = collect(
+        results,
+        keep,
+        MySqlQueryResult::rows_affected,
+        mysql_cell,
+        column_type,
+    )
+    .await?;
+    if output.lacks_columns(1 + usize::from(prelude.is_some())) && output.rows_affected == 0 {
+        name_columns(
+            &mut output,
+            conn.prepare(AssertSqlSafe(sql).into_sql_str()).await,
+        );
+    }
+    Ok(output)
+}
+
+async fn run_sqlite(
+    pool: &SqlitePool,
+    sql: String,
+    keep: usize,
+) -> Result<QueryOutput, sqlx::Error> {
+    let sql = Arc::new(sql);
+    let results = sqlx::raw_sql(AssertSqlSafe(sql.clone())).fetch_many(pool);
+    let mut output = collect(
+        results,
+        keep,
+        SqliteQueryResult::rows_affected,
+        sqlite_cell,
+        sqlite_type,
+    )
+    .await?;
+    // Whatever rows_affected says: after an empty SELECT it's an earlier statement's count
+    if output.lacks_columns(1) {
+        name_columns(
+            &mut output,
+            pool.prepare(AssertSqlSafe(sql).into_sql_str()).await,
+        );
+    }
+    Ok(output)
+}
+
+/// Names the columns of a result that came back without rows, so its headers still show: sqlx
+/// only gives a result's columns with its first row. Preparing a statement doesn't run it.
+/// Best effort: one that can't be prepared keeps no columns, as does one that returns none.
+fn name_columns<S: Statement>(output: &mut QueryOutput, prepared: Result<S, sqlx::Error>) {
+    let Ok(statement) = prepared else {
+        return;
+    };
+    output.columns = statement
+        .columns()
+        .iter()
+        .map(|c| {
+            // SQLite has no type for an expression until a row gives it a value
+            let info = c.type_info();
+            let type_name = if info.is_null() { "" } else { info.name() };
+            ResultColumn::new(c.name(), type_name.to_owned())
+        })
+        .collect();
+    if !output.columns.is_empty() {
+        output.rows_affected = 0;
+    }
 }
 
 /// One statement of `apply_edits` as it ran, for the audit log.
@@ -535,6 +623,7 @@ pub(crate) async fn collect<D, R: Row>(
                 }
             }
             Either::Left(done) => {
+                output.statements += 1;
                 output.rows_affected = if row_count > 0 {
                     row_count
                 } else {
@@ -553,14 +642,7 @@ fn columns_of<R: Row>(row: &R, type_name: fn(&R, usize) -> String) -> Vec<Result
     row.columns()
         .iter()
         .enumerate()
-        .map(|(i, c)| {
-            let type_name = type_name(row, i);
-            ResultColumn {
-                name: c.name().to_owned(),
-                kind: ColumnKind::of(&type_name),
-                type_name,
-            }
-        })
+        .map(|(i, c)| ResultColumn::new(c.name(), type_name(row, i)))
         .collect()
 }
 
@@ -622,7 +704,6 @@ pub(crate) fn sqlite_cell(row: &SqliteRow, i: usize) -> Result<Option<String>, s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::sqlite::SqlitePool;
 
     async fn run(pool: &SqlitePool, sql: &'static str) -> Result<QueryOutput, sqlx::Error> {
         run_keeping(pool, sql, MAX_ROWS).await
@@ -633,15 +714,14 @@ mod tests {
         sql: &'static str,
         keep: usize,
     ) -> Result<QueryOutput, sqlx::Error> {
-        let results = sqlx::raw_sql(sql).fetch_many(pool);
-        collect(
-            results,
-            keep,
-            SqliteQueryResult::rows_affected,
-            sqlite_cell,
-            sqlite_type,
-        )
-        .await
+        run_sqlite(pool, sql.to_owned(), keep).await
+    }
+
+    fn described(out: &QueryOutput) -> Vec<(&str, &str, ColumnKind)> {
+        out.columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.type_name.as_str(), c.kind))
+            .collect()
     }
 
     async fn pool() -> SqlitePool {
@@ -674,6 +754,40 @@ mod tests {
             ]]
         );
         assert!(!out.truncated);
+    }
+
+    #[tokio::test]
+    async fn names_the_columns_of_a_result_without_rows() {
+        let pool = pool().await;
+        // Leaves a change count of 2 behind, which the empty SELECT must not report as its rows
+        run(
+            &pool,
+            "CREATE TABLE t (id INTEGER, name TEXT); INSERT INTO t VALUES (1, 'a'), (2, 'b')",
+        )
+        .await
+        .unwrap();
+        let out = run(&pool, "SELECT id, name, id + 1 AS next FROM t WHERE id > 9")
+            .await
+            .unwrap();
+        let columns: Vec<_> = out
+            .columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.type_name.as_str()))
+            .collect();
+        assert_eq!(columns, [("id", "INTEGER"), ("name", "TEXT"), ("next", "")]);
+        assert!(out.rows.is_empty());
+        assert_eq!(out.rows_affected, 0);
+
+        // Statements that return no result set stay without columns
+        let out = run(&pool, "DELETE FROM t WHERE id = 1").await.unwrap();
+        assert!(out.columns.is_empty());
+        assert_eq!(out.rows_affected, 1);
+        // In a script the driver describes the first statement, not the last, so none are claimed
+        let out = run(&pool, "SELECT id FROM t WHERE id > 9; DELETE FROM t")
+            .await
+            .unwrap();
+        assert!(out.columns.is_empty());
+        assert_eq!(out.rows_affected, 1);
     }
 
     #[tokio::test]
@@ -761,23 +875,45 @@ mod tests {
     async fn counts_mysql_select_rows_after_use() {
         let url = std::env::var("QLUEPRINT_MYSQL_URL").expect("QLUEPRINT_MYSQL_URL");
         let pool = sqlx::mysql::MySqlPool::connect(&url).await.unwrap();
-        // Same batch shape as `execute`: USE first, then the user's SELECT.
-        let sql = format!(
-            "{};\nWITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60) SELECT i FROM n",
-            use_database("mysql")
-        );
-        let results = sqlx::raw_sql(AssertSqlSafe(sql)).fetch_many(&pool);
-        let out = collect(
-            results,
-            MAX_ROWS,
-            MySqlQueryResult::rows_affected,
-            mysql_cell,
-            column_type,
+        let run = |sql: &str| run_mysql(&pool, sql.to_owned(), Some("mysql"), MAX_ROWS);
+        let out = run(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60) SELECT i FROM n",
         )
         .await
         .unwrap();
         assert_eq!(out.rows.len(), 60);
         assert_eq!(out.rows_affected, 60);
+
+        // No rows: the same columns as with rows, from the database USE picked
+        let select = "SELECT User, max_connections FROM user";
+        let out = run(&format!("{select} WHERE false")).await.unwrap();
+        assert!(out.rows.is_empty());
+        assert_eq!(out.columns.len(), 2);
+        assert_eq!(described(&out), described(&run(select).await.unwrap()));
+        let out = run("DO 1").await.unwrap();
+        assert!(out.columns.is_empty());
+    }
+
+    /// Needs a PostgreSQL server, so it only runs when asked:
+    /// `QLUEPRINT_PG_URL=postgres://user:pass@localhost:5432/postgres cargo test -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn names_postgres_columns_without_rows() {
+        let url = std::env::var("QLUEPRINT_PG_URL").expect("QLUEPRINT_PG_URL");
+        let pool = PgPool::connect(&url).await.unwrap();
+        let run = |sql: &str| run_postgres(&pool, sql.to_owned(), MAX_ROWS);
+        let select = "SELECT oid, datname, datconnlimit FROM pg_database";
+        let out = run(&format!("{select} WHERE false")).await.unwrap();
+        assert!(out.rows.is_empty());
+        assert_eq!(out.columns.len(), 3);
+        assert_eq!(described(&out), described(&run(select).await.unwrap()));
+        assert!(
+            run("SET search_path = public")
+                .await
+                .unwrap()
+                .columns
+                .is_empty()
+        );
     }
 
     #[test]
