@@ -85,11 +85,7 @@ const rowAction =
 function RowEnd({ meta, actions }: { meta?: ReactNode; actions?: ReactNode }) {
     return (
         <span className="grid flex-none *:col-start-1 *:row-start-1">
-            {meta && (
-                <span className="justify-self-end pr-1 font-mono text-[11px] text-fg4 group-focus-within:invisible group-hover:invisible">
-                    {meta}
-                </span>
-            )}
+            {meta && <span className="justify-self-end pr-1 text-xs text-fg4 group-focus-within:invisible group-hover:invisible">{meta}</span>}
             {actions && <span className="flex justify-self-end">{actions}</span>}
         </span>
     );
@@ -497,7 +493,7 @@ function Highlight({ text }: { text: string }) {
     return (
         <>
             {text.slice(0, at)}
-            <mark className="rounded-sm bg-warning-soft text-foreground">{text.slice(at, at + filter.length)}</mark>
+            <mark className="rounded-sm bg-info-soft text-foreground">{text.slice(at, at + filter.length)}</mark>
             {text.slice(at + filter.length)}
         </>
     );
@@ -615,7 +611,7 @@ function TableRow({ c, database, schema, table }: { c: Connection; database: str
                     <span className="truncate">
                         <Highlight text={table.name} />
                     </span>
-                    {sizeText && <span className="ml-auto flex-none pr-1 font-mono text-[11px] text-fg4">{sizeText}</span>}
+                    {sizeText && <span className="ml-auto flex-none pr-1 text-xs text-fg4">{sizeText}</span>}
                 </button>
             </RowMenu>
         </li>
@@ -922,11 +918,11 @@ export function Explorer() {
                             spellCheck={false}
                             autoCapitalize="off"
                             autoCorrect="off"
-                            className="h-7 pl-7 text-[13px]"
+                            className="h-7 pl-7 text-[14px]"
                         />
                     </div>
                     {filter && (
-                        <p role="status" className="px-1 pt-1 text-[11px] text-fg4">
+                        <p role="status" className="px-1 pt-1 text-xs text-fg4">
                             {found ? count(found, 'match', 'matches') : 'No tables match'}
                         </p>
                     )}

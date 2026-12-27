@@ -60,7 +60,7 @@ function StepList({ current, skipProvider }: { current: Step; skipProvider: bool
                         i > index && 'text-fg4',
                     )}
                 >
-                    <span className="grid size-4 place-items-center font-mono text-[11px] tabular-nums" aria-hidden>
+                    <span className="grid size-4 place-items-center text-xs" aria-hidden>
                         {i < index ? <Check className="size-3.5 text-success" /> : i + 1}
                     </span>
                     {s.label}

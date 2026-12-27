@@ -16,7 +16,7 @@ function SelectValue({ ...props }: React.ComponentProps<typeof SelectPrimitive.V
 }
 
 export const selectTriggerClass =
-    "group/select-trigger flex w-fit min-w-0 items-center justify-between gap-1.5 btn-raised rounded-md border py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground data-[size=default]:h-8 data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:flex-1 *:data-[slot=select-value]:truncate *:data-[slot=select-value]:text-left dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+    "group/select-trigger flex w-fit min-w-0 items-center justify-between gap-1.5 btn-raised rounded-md border py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground data-[size=default]:h-8 data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:flex-1 *:data-[slot=select-value]:truncate *:data-[slot=select-value]:text-left dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 function SelectTrigger({
     className,
@@ -27,15 +27,7 @@ function SelectTrigger({
     size?: 'sm' | 'default';
 }) {
     return (
-        <SelectPrimitive.Trigger
-            data-slot="select-trigger"
-            data-size={size}
-            className={cn(
-                selectTriggerClass,
-                className,
-            )}
-            {...props}
-        >
+        <SelectPrimitive.Trigger data-slot="select-trigger" data-size={size} className={cn(selectTriggerClass, className)} {...props}>
             {children}
             <SelectPrimitive.Icon asChild>
                 <ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground transition-transform duration-300 group-data-[state=open]/select-trigger:rotate-180" />
@@ -88,7 +80,7 @@ function SelectItem({ className, children, ...props }: React.ComponentProps<type
         <SelectPrimitive.Item
             data-slot="select-item"
             className={cn(
-                "relative flex h-8 w-full items-center gap-1.5 rounded-[5px] pr-8 pl-2.5 text-[13px] outline-hidden select-none focus:bg-primary-soft focus:text-foreground data-[state=checked]:font-medium data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:min-w-0 *:[span]:last:items-center *:[span]:last:gap-2",
+                "relative flex h-8 w-full items-center gap-1.5 rounded-[5px] pr-8 pl-2.5 text-[14px] outline-hidden select-none focus:bg-primary-soft focus:text-foreground data-[state=checked]:font-medium data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:min-w-0 *:[span]:last:items-center *:[span]:last:gap-2",
                 className,
             )}
             {...props}
@@ -117,7 +109,7 @@ function SelectScrollUpButton({ className, ...props }: React.ComponentProps<type
     return (
         <SelectPrimitive.ScrollUpButton
             data-slot="select-scroll-up-button"
-            className={cn("z-10 flex cursor-default items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4", className)}
+            className={cn("z-10 flex items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4", className)}
             {...props}
         >
             <ChevronUpIcon />
@@ -129,7 +121,7 @@ function SelectScrollDownButton({ className, ...props }: React.ComponentProps<ty
     return (
         <SelectPrimitive.ScrollDownButton
             data-slot="select-scroll-down-button"
-            className={cn("z-10 flex cursor-default items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4", className)}
+            className={cn("z-10 flex items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4", className)}
             {...props}
         >
             <ChevronDownIcon />

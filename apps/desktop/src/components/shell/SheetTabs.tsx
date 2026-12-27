@@ -26,7 +26,7 @@ import { useSchemaEdit } from '@/stores/schema-edit';
 import { targetKey } from '@/lib/schema-graph';
 import { cn, newQueryShortcut, saveShortcut } from '@/lib/utils';
 
-const sheetTab = 'h-full flex-none gap-1.5 px-1 text-[13px] font-normal';
+const sheetTab = 'h-full flex-none gap-1.5 px-1 text-[14px] font-normal';
 
 /** Renames a query tab in place: Enter or leaving saves, Escape cancels, blank keeps the old name */
 function RenameInput({ id, title, onDone }: { id: string; title: string; onDone: () => void }) {
@@ -50,7 +50,7 @@ function RenameInput({ id, title, onDone }: { id: string; title: string; onDone:
             }}
             aria-label="Query tab name"
             spellCheck={false}
-            className="h-6 w-36 rounded border border-ring bg-transparent px-1.5 text-[13px] outline-none"
+            className="h-6 w-36 rounded border border-ring bg-transparent px-1.5 text-[14px] outline-none"
         />
     );
 }
@@ -162,7 +162,7 @@ function SheetTab(props: TabProps) {
                             !active && !dirty && 'opacity-0 group-hover:opacity-100',
                         )}
                     >
-                        {dirty && <span className="size-2 rounded-full bg-fg2 group-hover:hidden" aria-hidden />}
+                        {dirty && <span className="size-2 rounded-full bg-pencil group-hover:hidden" aria-hidden />}
                         <X className={cn('size-3.5', dirty && 'hidden group-hover:block')} aria-hidden />
                     </button>
                 </div>

@@ -5,14 +5,18 @@ import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
+import { SearchSelect } from '@/components/ui/search-select';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SettingRow, SwitchRow } from '@/components/ui/setting-row';
 import { hasKeys, menus, motions, themes } from '@/components/shell/menu';
 import { checkForUpdates, useUpdates } from '@/stores/updates';
 import { useUi } from '@/stores/ui';
+import { errorMessage } from '@/stores/connections';
 import { useHistory } from '@/stores/history';
 import { motion as motionSetting } from '@/lib/spring';
 import { isTauri, shortcutLabel, version } from '@/lib/utils';
+import { commands, type InstalledFont } from '@/bindings';
+import { choiceOf, choiceValue, CUSTOM, defaultFont, fontOptions, fonts, isInstalled, type FontSlot } from '@/lib/fonts';
 
 /** In page order; the sidebar lists them and Help › Keyboard shortcuts opens `shortcuts` */
 export const settingsSections = [
@@ -38,7 +42,7 @@ function Section({ id, children }: { id: SectionId; children: ReactNode }) {
     const heading = useId();
     return (
         <section id={anchor(id)} aria-labelledby={heading} className="scroll-mt-4 border-b border-border-soft py-6 last:border-b-0">
-            <h2 id={heading} className="mb-4 text-[13px] font-medium">
+            <h2 id={heading} className="mb-4 text-[14px] font-medium">
                 {settingsSections.find((s) => s.id === id)?.title}
             </h2>
             <div className="flex flex-col gap-4">{children}</div>
@@ -79,6 +83,73 @@ function SelectRow<T extends string>({
     );
 }
 
+const fontRows: { slot: FontSlot; label: string; description: string }[] = [
+    { slot: 'interface', label: 'Interface font', description: 'Menus, panels, dialogs and buttons.' },
+    { slot: 'data', label: 'Table data font', description: 'Cells in the results grid, the value panel and cell editors.' },
+    { slot: 'sql', label: 'SQL font', description: 'The editor, SQL previews, file paths and code.' },
+];
+
+/** The fonts on this computer: null until a font menu first opens, and outside the app */
+type Installed = InstalledFont[] | 'loading' | { error: string } | null;
+
+/** The three font menus, sharing one reading of the computer's fonts */
+function FontRows() {
+    const [installed, setInstalled] = useState<Installed>(null);
+    const read = () => {
+        if (!isTauri || Array.isArray(installed) || installed === 'loading') return;
+        setInstalled('loading');
+        commands.listFonts().then(setInstalled, (e) => setInstalled({ error: errorMessage(e) }));
+    };
+    return fontRows.map((row) => <FontRow key={row.slot} installed={installed} onOpen={read} {...row} />);
+}
+
+function FontRow({ slot, label, description, installed, onOpen }: (typeof fontRows)[number] & { installed: Installed; onOpen: () => void }) {
+    const choice = useUi((s) => s.fonts[slot]);
+    const { setFont } = useUi.getState();
+    const field = `settings-font-${slot}`;
+    const { id, name } = choice;
+    const missing = id === CUSTOM && name !== '' && !isInstalled(name);
+    const usual = slot === 'data' ? 'the interface font' : defaultFont(slot).label;
+    // Until the list is read, it holds just the chosen font of this computer, so the menu can name it
+    const local = Array.isArray(installed) ? installed : id === CUSTOM && !missing ? [{ family: name, monospace: false }] : [];
+    const open = () => {
+        onOpen();
+        // Each included font is drawn in itself: a few local files, read once
+        fonts.forEach((f) => void f.load());
+    };
+    return (
+        <SettingRow
+            label={label}
+            description={
+                <>
+                    {description}
+                    {missing && (
+                        <span role="status" className="block text-danger">
+                            “{name}” isn’t installed any more, so {usual} is used.
+                        </span>
+                    )}
+                </>
+            }
+            htmlFor={field}
+        >
+            <SearchSelect
+                id={field}
+                value={choiceValue(choice)}
+                onValueChange={(value) => setFont(slot, choiceOf(value))}
+                onOpen={open}
+                options={fontOptions(slot, local)}
+                placeholder={name}
+                heading={label}
+                status={
+                    installed === 'loading' ? 'Reading the fonts on this computer…' : installed && 'error' in installed ? installed.error : undefined
+                }
+                className="w-60 flex-none"
+                contentClassName="w-72"
+            />
+        </SettingRow>
+    );
+}
+
 /** A file the app keeps, with a button that shows it in Finder / Explorer */
 function PathRow({ label, description, path }: { label: string; description: string; path: string | null }) {
     return (
@@ -87,7 +158,7 @@ function PathRow({ label, description, path }: { label: string; description: str
             description={
                 <>
                     {description}
-                    <code className="mt-0.5 block truncate font-mono text-[11px] text-fg4" title={path ?? undefined}>
+                    <code className="mt-0.5 block truncate font-mono text-xs text-fg4" title={path ?? undefined}>
                         {path ?? '…'}
                     </code>
                 </>
@@ -157,6 +228,7 @@ export function SettingsPage() {
                         options={motions}
                         onChange={setMotion}
                     />
+                    <FontRows />
                 </Section>
 
                 <Section id="background">
@@ -172,11 +244,7 @@ export function SettingsPage() {
 
                 <Section id="updates">
                     <SettingRow
-                        label={
-                            <span>
-                                QluePrint <span className="font-mono tabular-nums">{version}</span>
-                            </span>
-                        }
+                        label={`QluePrint ${version}`}
                         description="New releases come from GitHub and are checked against the app’s signing key."
                     >
                         <Button

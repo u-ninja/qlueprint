@@ -37,7 +37,7 @@ function Row({ event, selected }: { event: AuditEvent; selected: boolean }) {
             <time
                 dateTime={new Date(event.at).toISOString()}
                 title={new Date(event.at).toISOString()}
-                className="w-36 flex-none font-mono text-xs whitespace-nowrap text-fg3 tabular-nums"
+                className="w-36 flex-none text-xs whitespace-nowrap text-fg3"
             >
                 {localTime(event.at)}
             </time>
@@ -49,7 +49,7 @@ function Row({ event, selected }: { event: AuditEvent; selected: boolean }) {
                 {event.details.label}
             </span>
             <span
-                className={cn('min-w-0 flex-1 truncate font-mono text-xs', event.details.sql ? 'text-fg2' : 'text-fg3')}
+                className={cn('min-w-0 flex-1 truncate text-xs', event.details.sql ? 'font-mono text-fg2' : 'text-fg3')}
                 title={summary.length > 60 ? summary : undefined}
             >
                 {summary}
@@ -99,7 +99,7 @@ export function AuditList() {
             tabIndex={0}
             aria-activedescendant={selectedIndex >= 0 ? rowId(events[selectedIndex].id) : undefined}
             onKeyDown={handleKeyDown}
-            className="h-full overflow-auto text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            className="h-full overflow-auto text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
         >
             <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
                 {items.map((item) => {

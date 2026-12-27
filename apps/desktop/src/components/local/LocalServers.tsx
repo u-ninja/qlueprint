@@ -24,7 +24,7 @@ import { cn } from '@/lib/utils';
 const LOG_LINES = 300;
 
 const action =
-    'grid size-6 place-items-center rounded text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40';
+    'grid size-6 place-items-center rounded text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-40';
 
 function IconButton({ label, onClick, disabled, children }: { label: string; onClick?: () => void; disabled?: boolean; children: ReactNode }) {
     return (
@@ -171,11 +171,11 @@ function InstanceRow({ instance }: { instance: LocalInstance }) {
                 <span className="sr-only">{statusLabel[instance.status]}</span>
                 <span className="min-w-0 flex-1 truncate">{instance.name}</span>
                 {busy ? (
-                    <span role="status" className="font-mono text-[11px] text-fg4">
+                    <span role="status" className="text-xs text-fg4">
                         {busy}
                     </span>
                 ) : (
-                    <span className="font-mono text-[11px] text-fg4 group-focus-within:hidden group-hover:hidden">{meta}</span>
+                    <span className="text-xs text-fg4 group-focus-within:hidden group-hover:hidden">{meta}</span>
                 )}
                 {!busy && (
                     <span className="hidden items-center group-focus-within:flex group-hover:flex">

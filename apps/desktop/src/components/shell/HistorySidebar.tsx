@@ -107,17 +107,17 @@ function HistoryDetails({ entry, onClose }: { entry: QueryHistoryEntry | null; o
                         <dt className="text-fg3">Database</dt>
                         <dd className="min-w-0 truncate">{entry.database ?? 'Connection default'}</dd>
                         <dt className="text-fg3">Duration</dt>
-                        <dd className="tabular-nums">{formatDuration(entry.durationMs)}</dd>
+                        <dd>{formatDuration(entry.durationMs)}</dd>
                         {entry.rows !== null && (
                             <>
                                 <dt className="text-fg3">Rows</dt>
-                                <dd className="tabular-nums">{entry.rows.toLocaleString()}</dd>
+                                <dd>{entry.rows.toLocaleString()}</dd>
                             </>
                         )}
                         {entry.rowsAffected !== null && (
                             <>
                                 <dt className="text-fg3">Rows affected</dt>
-                                <dd className="tabular-nums">{entry.rowsAffected.toLocaleString()}</dd>
+                                <dd>{entry.rowsAffected.toLocaleString()}</dd>
                             </>
                         )}
                     </dl>
@@ -173,7 +173,7 @@ function HistoryRow({
         <li className="flex items-start gap-1 border-b border-border-soft py-2 last:border-b-0">
             <button
                 type="button"
-                className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
                 onClick={open}
             >
                 <span className="flex min-w-0 items-center gap-1.5">
@@ -303,7 +303,7 @@ export function HistorySidebar() {
                             title={`History filters${filterCount ? ` · ${filterCount} active` : ''}`}
                         >
                             <Filter aria-hidden />
-                            {filterCount > 0 && <span className="text-[11px] tabular-nums">{filterCount}</span>}
+                            {filterCount > 0 && <span className="text-xs">{filterCount}</span>}
                         </Button>
                     </PopoverTrigger>
                     <PopoverContent side="right" className="grid w-64 gap-3">
@@ -403,7 +403,8 @@ export function HistorySidebar() {
                         <AlertDialogHeader>
                             <AlertDialogTitle>Clear query history?</AlertDialogTitle>
                             <AlertDialogDescription>
-                                This removes this workspace’s locally stored history. It doesn’t delete query tabs or change anything in your databases.
+                                This removes this workspace’s locally stored history. It doesn’t delete query tabs or change anything in your
+                                databases.
                             </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
@@ -424,12 +425,12 @@ export function HistorySidebar() {
                 </AlertDialog>
             </div>
             {actionError && (
-                <p role="alert" className="px-1 text-[11px] text-danger">
+                <p role="alert" className="px-1 text-xs text-danger">
                     {actionError}
                 </p>
             )}
             {feedback && (
-                <p role="status" className="px-1 text-[11px] text-success">
+                <p role="status" className="px-1 text-xs text-success">
                     {feedback}
                 </p>
             )}

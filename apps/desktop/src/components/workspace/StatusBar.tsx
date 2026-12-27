@@ -14,7 +14,7 @@ const segment = 'flex h-full flex-none items-center gap-1.5 px-2 whitespace-nowr
 const fluid = 'min-w-0 flex-initial';
 const button = cn(
     segment,
-    'outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
+    'outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset',
 );
 
 /** A clickable footer segment, e.g. "Count rows" or "Load all rows" */
@@ -57,7 +57,7 @@ export function shapeChips({ sort, filters }: Shape, change: (change: Partial<Sh
                       icon: sort.desc ? ArrowDown : ArrowUp,
                       text: (
                           <>
-                              Sorted by <span className="font-mono text-fg2">{sort.column}</span>
+                              Sorted by <span className="text-fg2">{sort.column}</span>
                               <span className="sr-only">{sort.desc ? ', descending' : ', ascending'}</span>
                           </>
                       ),
@@ -95,7 +95,7 @@ export function StatusBar({ label, connectionId, location, locationTitle, outcom
         <footer
             aria-label={label}
             // A container: when the panel is narrow, the least useful segments drop out instead of wrapping
-            className="@container flex h-6 flex-none items-center justify-between gap-2 overflow-hidden border-t border-border-soft bg-surface text-[11px] text-fg3"
+            className="@container flex h-6 flex-none items-center justify-between gap-2 overflow-hidden border-t border-border-soft bg-surface text-xs text-fg3"
         >
             <div className="flex h-full min-w-0 items-center">
                 <span className={cn(segment, fluid)} title={connection ? `${connection.label} · ${engineName[connection.kind]}` : 'Disconnected'}>
@@ -104,7 +104,7 @@ export function StatusBar({ label, connectionId, location, locationTitle, outcom
                     {connection && <span className="hidden text-fg4 @3xl:inline">{engineName[connection.kind]}</span>}
                 </span>
                 {location && (
-                    <span className={cn(segment, fluid, 'font-mono')} title={locationTitle}>
+                    <span className={cn(segment, fluid)} title={locationTitle}>
                         <span className="truncate">{location}</span>
                     </span>
                 )}
@@ -114,7 +114,7 @@ export function StatusBar({ label, connectionId, location, locationTitle, outcom
                     output &&
                     output.columns.length > 0 && (
                         <>
-                            <span className={cn(segment, 'tabular-nums')}>
+                            <span className={segment}>
                                 {shown !== undefined && shown < loaded ? (
                                     <>
                                         {count(shown, 'row')} <span className="text-fg4">of {loaded.toLocaleString()} loaded</span>
@@ -133,7 +133,7 @@ export function StatusBar({ label, connectionId, location, locationTitle, outcom
                                     count(loaded, 'row')
                                 )}
                             </span>
-                            <span className={cn(segment, 'hidden tabular-nums @2xl:flex')}>{count(output.columns.length, 'column')}</span>
+                            <span className={cn(segment, 'hidden @2xl:flex')}>{count(output.columns.length, 'column')}</span>
                             {extra}
                         </>
                     )
@@ -149,7 +149,7 @@ export function StatusBar({ label, connectionId, location, locationTitle, outcom
                             aria-label={clearLabel}
                             title={clearLabel}
                             onClick={onClear}
-                            className="grid size-4 flex-none place-items-center rounded text-fg4 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                            className="grid size-4 flex-none place-items-center rounded text-fg4 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
                         >
                             <X className="size-3" />
                         </button>
@@ -161,7 +161,7 @@ export function StatusBar({ label, connectionId, location, locationTitle, outcom
                         Query failed
                     </span>
                 )}
-                {output && <span className={cn(segment, 'font-mono tabular-nums')}>{output.elapsedMs.toLocaleString()}&nbsp;ms</span>}
+                {output && <span className={segment}>{output.elapsedMs.toLocaleString()}&nbsp;ms</span>}
             </div>
         </footer>
     );
@@ -239,7 +239,7 @@ export function TableStatusBar({
                         <LoadAllButton total={current?.state === 'done' ? current.rows : null} onClick={() => onChange({ limit: ALL_ROWS })} />
                     )}
                     {current?.state === 'done' ? (
-                        <span className={cn(segment, 'tabular-nums')}>of {current.rows.toLocaleString()} total</span>
+                        <span className={segment}>of {current.rows.toLocaleString()} total</span>
                     ) : current?.state === 'counting' ? (
                         <span className={segment}>Counting…</span>
                     ) : (
@@ -260,7 +260,7 @@ export function TableStatusBar({
                             className="font-medium text-primary-text hover:bg-primary-soft hover:text-primary-text"
                             title={`Review the changes to save or discard (${saveShortcut})`}
                         >
-                            <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+                            <span aria-hidden className="size-1.5 rounded-full bg-pencil" />
                             {count(edits, 'unsaved change')}
                             <span className="font-normal text-fg4">{saveShortcut}</span>
                         </StatusButton>

@@ -102,7 +102,7 @@ type Props = {
 
 /** NULL as the grid shows it: a marker, not text */
 export function NullMark() {
-    return <span className="font-mono text-[11px] text-fg4">NULL</span>;
+    return <span className="font-data text-xs text-fg4">NULL</span>;
 }
 
 /**
@@ -142,7 +142,7 @@ export function CellEditor({ value, field, onDone, className }: Props) {
                         if (e.key === 'Enter') finish(e.currentTarget.value === (value ?? '') ? undefined : e.currentTarget.value, true);
                         else if (e.key === 'Escape') finish(undefined, true);
                     }}
-                    className={cn('placeholder:text-fg4', className)}
+                    className={cn('font-data placeholder:text-fg4', className)}
                 />
             ) : field.type === 'date' || field.type === 'datetime' ? (
                 <DateEditor value={value} field={field} finish={finish} className={className} />
@@ -173,7 +173,7 @@ function Shell({
     return (
         <Popover open>
             <PopoverAnchor asChild>
-                <span className={cn('flex items-center truncate', value === null && 'text-fg4', className)}>{value ?? 'NULL'}</span>
+                <span className={cn('flex items-center truncate font-data', value === null && 'text-fg4', className)}>{value ?? 'NULL'}</span>
             </PopoverAnchor>
             <PopoverContent
                 aria-label={label}
@@ -210,7 +210,7 @@ function DateEditor({ value, field, finish, className }: { value: string | null;
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && keep(true)}
-                className="h-7 font-mono text-xs"
+                className="h-7 font-data"
             />
             <Calendar
                 mode="single"
@@ -250,7 +250,7 @@ function DateEditor({ value, field, finish, className }: { value: string | null;
                         disabled={!parts}
                         value={parts?.time ? withSeconds(parts.time) : ''}
                         onChange={(e) => e.target.value && setDraft(withTime(draft, withSeconds(e.target.value)))}
-                        className="h-7 w-32 px-2 font-mono text-[11px]"
+                        className="h-7 w-32 px-2 font-data text-xs"
                     />
                 )}
                 {field.nullable && (
@@ -376,16 +376,16 @@ function LabelPicker({ lookup }: { lookup: ReturnType<typeof useLookup> }) {
     if (!columns.length) return null;
     const toggle = (c: string) => choose(labels.includes(c) ? labels.filter((l) => l !== c) : [...labels, c]);
     return (
-        <div className="text-[11px]">
+        <div className="text-xs">
             <button
                 type="button"
                 onClick={() => setOpen(!open)}
                 aria-expanded={open}
-                className="flex max-w-full items-center gap-1 rounded text-fg3 outline-none hover:text-fg2 focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="flex max-w-full items-center gap-1 rounded text-fg3 outline-none hover:text-fg2 focus-visible:ring-2 focus-visible:ring-ring/70"
                 title="Choose which columns name each row"
             >
                 <span className="flex-none">Label:</span>
-                <span className="truncate font-mono text-fg2">{labels.length ? labels.join(' · ') : 'id only'}</span>
+                <span className="truncate text-fg2">{labels.length ? labels.join(' · ') : 'id only'}</span>
                 {automatic && <span className="flex-none text-fg4">(automatic)</span>}
                 <ChevronDown className={cn('size-3 flex-none transition-transform', open && 'rotate-180')} aria-hidden />
             </button>
@@ -405,13 +405,13 @@ function LabelPicker({ lookup }: { lookup: ReturnType<typeof useLookup> }) {
                                 <span
                                     aria-hidden
                                     className={cn(
-                                        'grid size-3.5 flex-none place-items-center rounded-sm border text-[9px] tabular-nums transition-[background-color,border-color,scale] duration-200 group-active/label:scale-85',
+                                        'grid size-3.5 flex-none place-items-center rounded-sm border text-[9px] transition-[background-color,border-color,scale] duration-200 group-active/label:scale-85',
                                         at >= 0 ? 'border-primary bg-primary text-primary-foreground' : 'border-border',
                                     )}
                                 >
                                     {at >= 0 ? at + 1 : ''}
                                 </span>
-                                <span className="truncate font-mono">{c}</span>
+                                <span className="truncate">{c}</span>
                             </button>
                         );
                     })}
@@ -468,8 +468,8 @@ function PickEditor({ value, field, finish, className }: { value: string | null;
             finish={finish}
         >
             {ref && value !== null && (
-                <p className="truncate text-[11px] text-fg3">
-                    Now <span className="font-mono text-fg2">{value}</span>
+                <p className="truncate text-xs text-fg3">
+                    Now <span className="font-data text-fg2">{value}</span>
                     {lookup.current && <> · {lookup.current}</>}
                 </p>
             )}
@@ -503,7 +503,7 @@ function PickEditor({ value, field, finish, className }: { value: string | null;
                 aria-activedescendant={!searchable && options[at] ? optionId(at) : undefined}
                 onKeyDown={(e) => move(e.key) && e.preventDefault()}
                 className={cn(
-                    '-mx-1 max-h-60 overflow-auto rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                    '-mx-1 max-h-60 overflow-auto rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/70',
                     ref && lookup.stale && 'opacity-60',
                 )}
             >
@@ -516,7 +516,7 @@ function PickEditor({ value, field, finish, className }: { value: string | null;
                         onMouseMove={() => i !== at && setActive(i)}
                         onClick={() => finish(o.value, true)}
                         className={cn(
-                            'flex cursor-default items-baseline gap-2 rounded px-2 py-1 text-xs',
+                            'flex items-baseline gap-2 rounded px-2 py-1 text-xs',
                             i === at && 'bg-primary-soft',
                             sameValue(o.value, value) && 'font-medium',
                         )}
@@ -525,7 +525,7 @@ function PickEditor({ value, field, finish, className }: { value: string | null;
                             <NullMark />
                         ) : ref ? (
                             <>
-                                <span className="flex-none font-mono text-fg2 tabular-nums">{o.value}</span>
+                                <span className="flex-none font-data text-fg2">{o.value}</span>
                                 {o.label != null && <span className="min-w-0 truncate">{o.label}</span>}
                             </>
                         ) : (
@@ -538,11 +538,11 @@ function PickEditor({ value, field, finish, className }: { value: string | null;
                 {!ref && !choices.length && <li className="px-2 py-1 text-xs text-fg3">No matching values</li>}
             </ul>
             {lookup.error && (
-                <p role="alert" className="text-[11px] wrap-anywhere text-danger">
+                <p role="alert" className="text-xs wrap-anywhere text-danger">
                     {lookup.error}
                 </p>
             )}
-            {ref && lookup.rows?.length === LIMIT && <p className="text-[11px] text-fg4">First {LIMIT} shown: type to narrow</p>}
+            {ref && lookup.rows?.length === LIMIT && <p className="text-xs text-fg4">First {LIMIT} shown: type to narrow</p>}
         </Shell>
     );
 }

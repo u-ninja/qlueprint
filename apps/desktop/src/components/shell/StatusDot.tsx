@@ -2,7 +2,7 @@ import type { ConnectionState } from '@/stores/connections';
 
 const tone: Record<ConnectionState, string> = {
     open: 'bg-success',
-    connecting: 'bg-warning',
+    connecting: 'bg-info',
     failed: 'bg-danger',
     closed: 'bg-fg4',
 };

@@ -149,7 +149,7 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                 insertPicked();
             }}
             aria-label={label}
-            className="h-7 w-32 px-2 font-mono text-[11px]"
+            className="h-7 w-32 px-2 font-data text-xs"
         />
     );
 
@@ -207,7 +207,7 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                 setPicking(null);
             }}
             // The input itself has no outline: the whole box shows focus, so the WHERE label lights up with it
-            className="relative -mx-1.5 flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-ring/50"
+            className="relative -mx-1.5 flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-ring/70"
         >
             <ListFilter className={cn('size-3.5 flex-none', t.where ? 'text-primary-text' : 'text-fg4')} aria-hidden />
             <span className="flex-none font-mono text-[11px] text-fg4">WHERE</span>
@@ -237,7 +237,7 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                 autoCorrect="off"
                 className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-fg4"
             />
-            {draft !== t.where && !shown && <span className="flex-none text-[11px] text-fg4">Enter to apply</span>}
+            {draft !== t.where && !shown && <span className="flex-none text-xs text-fg4">Enter to apply</span>}
             {(t.where || draft) && (
                 <button
                     type="button"
@@ -302,7 +302,7 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                         </div>
                     )}
                     <div className="flex items-center gap-1.5">
-                        {picking.range && !picking.kind.endsWith('time') && <span className="text-[11px] text-fg4">Both days included</span>}
+                        {picking.range && !picking.kind.endsWith('time') && <span className="text-xs text-fg4">Both days included</span>}
                         <Button type="button" size="sm" className="ml-auto" disabled={!pickedAll} onClick={insertPicked}>
                             Insert
                         </Button>
@@ -328,20 +328,18 @@ export function WhereBar({ tab: t }: { tab: TableTab }) {
                                     }}
                                     onMouseMove={() => setActive(i)}
                                     className={cn(
-                                        'flex cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-xs',
+                                        'flex items-center gap-2 rounded-md px-1.5 py-1 text-xs',
                                         i === current && 'bg-accent text-accent-foreground',
                                     )}
                                 >
                                     <Icon className="size-3.5 flex-none text-fg4" aria-hidden />
                                     <span className="min-w-0 truncate font-mono">{item.label}</span>
-                                    {item.detail && (
-                                        <span className="ml-auto flex-none truncate pl-3 font-mono text-[11px] text-fg4">{item.detail}</span>
-                                    )}
+                                    {item.detail && <span className="ml-auto flex-none truncate pl-3 text-xs text-fg4">{item.detail}</span>}
                                 </li>
                             );
                         })}
                     </ul>
-                    <p className="border-t border-border-soft px-2.5 py-1.5 text-[11px] text-fg4">
+                    <p className="border-t border-border-soft px-2.5 py-1.5 text-xs text-fg4">
                         {showingValues
                             ? `Values from the ${t.outcome?.ok ? t.outcome.output.rows.length.toLocaleString() : 0} loaded rows · or type your own`
                             : '↑↓ to choose · Tab or Enter to insert · Esc to close'}

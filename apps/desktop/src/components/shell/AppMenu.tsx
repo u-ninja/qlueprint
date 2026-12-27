@@ -19,7 +19,7 @@ import { useUi } from '@/stores/ui';
 import { menus, useMenuShortcuts, type Actions, type MenuItem, type MenuState } from './menu';
 import { notBuilt } from './PendingAction';
 
-const itemClass = 'text-[13px]';
+const itemClass = 'text-[14px]';
 
 type ItemProps = { item: MenuItem; actions: Actions; state: MenuState; onSelect: (id: string) => void };
 
@@ -136,7 +136,7 @@ export function AppMenu({ actions }: { actions: Actions }) {
                 <MenubarMenu key={menu.label} value={menu.label}>
                     <MenubarTrigger
                         data-menu={menu.label}
-                        className="h-7 rounded-md px-2 py-0 text-[13px] font-normal text-fg2 hover:bg-hover hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
+                        className="h-7 rounded-md px-2 py-0 text-[14px] font-normal text-fg2 hover:bg-hover hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
                     >
                         {menu.label}
                     </MenubarTrigger>

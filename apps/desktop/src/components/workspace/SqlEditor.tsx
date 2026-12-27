@@ -1,15 +1,15 @@
 import Editor, { type OnMount } from '@monaco-editor/react';
-import { FONT_FAMILY, monaco, THEME } from '@/lib/monaco';
+import { fontFamily, monaco, THEME } from '@/lib/monaco';
 import { registerSqlCompletion } from '@/lib/sql-complete';
 import { registerSqlDiagnostics } from '@/lib/sql-diagnostics';
 import { formatSql } from '@/lib/sql-format';
 import { useConnections } from '@/stores/connections';
+import { useUi } from '@/stores/ui';
 import { activeConnection, currentQuery, useQuery } from '@/stores/query';
 import { saveSqlFile } from '@/stores/sql-files';
 import { isMac, runShortcut } from '@/lib/utils';
 
 const options: monaco.editor.IStandaloneEditorConstructionOptions = {
-    fontFamily: FONT_FAMILY,
     fontSize: 13,
     lineHeight: 20,
     minimap: { enabled: false },
@@ -98,6 +98,8 @@ const handleChange = (value: string | undefined) => useQuery.getState().setSql(v
 // Default export so the workspace can lazy-load Monaco, which is most of the app's JavaScript
 export default function SqlEditor() {
     const id = useQuery((s) => currentQuery(s).id);
+    // Re-renders, and so hands Monaco the new SQL font, when the choice changes
+    useUi((s) => s.fontEpoch);
     return (
         <Editor
             language="pgsql"
@@ -111,7 +113,7 @@ export default function SqlEditor() {
             defaultValue={currentQuery(useQuery.getState()).sql}
             onChange={handleChange}
             onMount={handleMount}
-            options={options}
+            options={{ ...options, fontFamily: fontFamily() }}
             loading={null}
         />
     );

@@ -153,7 +153,7 @@ function ActionForm({ request }: { request: DatabaseRequest }) {
                     </div>
                 )}
                 {confirm && field(`Type “${target}” to confirm`, typed, setTyped)}
-                {lost > 0 && <p className="text-warning">{count(lost, 'unsaved change')} will be lost.</p>}
+                {lost > 0 && <p className="text-info">{count(lost, 'unsaved change')} will be lost.</p>}
                 {sql && (
                     <pre className="max-h-32 overflow-auto rounded-md border border-border-soft bg-editor px-3 py-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap select-text">
                         {sql}

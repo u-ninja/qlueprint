@@ -112,7 +112,7 @@ function GraphCanvas({ tab }: { tab: GraphTab }) {
             (graph?.relations ?? []).map((r) => {
                 const childRight = (centres.get(r.table) ?? 0) >= (centres.get(r.refTable) ?? 0);
                 const self = r.table === r.refTable;
-                const color = r.mark === 'new' ? 'var(--success)' : r.mark === 'dropped' ? 'var(--danger)' : 'var(--fg3)';
+                const color = r.mark === 'new' || r.mark === 'dropped' ? 'var(--pencil)' : 'var(--fg3)';
                 return {
                     id: edgeId(r),
                     source: r.table,
@@ -136,7 +136,12 @@ function GraphCanvas({ tab }: { tab: GraphTab }) {
     // Dragging from one column's dot to another's links them: the first table's column now references the second's
     const onConnect = (connection: Link) => {
         if (!editable || !connection.sourceHandle || !connection.targetHandle) return;
-        const link = { source: connection.source, target: connection.target, sourceHandle: columnOf(connection.sourceHandle), targetHandle: columnOf(connection.targetHandle) };
+        const link = {
+            source: connection.source,
+            target: connection.target,
+            sourceHandle: columnOf(connection.sourceHandle),
+            targetHandle: columnOf(connection.targetHandle),
+        };
         if (!c || !supportsForeignKeyDdl(c.kind)) {
             setNotice('SQLite can’t add a foreign key to a table that exists. Create it in a new table, or run the SQL yourself.');
             return;
@@ -200,11 +205,11 @@ function GraphCanvas({ tab }: { tab: GraphTab }) {
                             <Unlink aria-hidden /> Unlink {selected.table}.{selected.column}
                         </Button>
                     )}
-                    <span className="ml-auto truncate text-xs text-fg3 tabular-nums">
+                    <span className="ml-auto truncate text-xs text-fg3">
                         {graph ? `${count(graph.tables.length, 'table')} · ${count(graph.relations.length, 'link')}` : null}
                     </span>
                 </div>
-                <div className="relative min-h-0 flex-1">
+                <div className="relative min-h-0 flex-1" data-applying={applying || undefined}>
                     {loadError ? (
                         <p role="alert" className="grid h-full place-items-center p-6 text-danger">
                             {loadError}
@@ -241,7 +246,7 @@ function GraphCanvas({ tab }: { tab: GraphTab }) {
                     {notice && (
                         <p
                             role="status"
-                            className="absolute bottom-3 left-1/2 max-w-md -translate-x-1/2 rounded-md border border-border bg-elev px-3 py-2 text-[13px] shadow-sm"
+                            className="absolute bottom-3 left-1/2 max-w-md -translate-x-1/2 rounded-md border border-border bg-elev px-3 py-2 text-[14px] shadow-sm"
                         >
                             {notice}
                         </p>

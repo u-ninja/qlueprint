@@ -35,7 +35,7 @@ export function Sidebar() {
         <aside aria-label={title} className="flex h-full flex-col bg-panel">
             <h2 className="flex h-10 flex-none items-center gap-2 px-3.5 font-medium">
                 {title}
-                {showExplorer && <span className="font-mono text-[11px] font-normal text-fg4 tabular-nums">{savedCount}</span>}
+                {showExplorer && <span className="text-xs font-normal text-fg4">{savedCount}</span>}
             </h2>
             {showExplorer && <Explorer />}
             {view === 'servers' && <LocalServers />}
@@ -47,7 +47,7 @@ export function Sidebar() {
                             key={s.id}
                             type="button"
                             onClick={() => useUi.getState().showSettings(s.id)}
-                            className="flex h-8 items-center rounded-md px-2 text-left text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                            className="flex h-8 items-center rounded-md px-2 text-left text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
                         >
                             {s.title}
                         </button>

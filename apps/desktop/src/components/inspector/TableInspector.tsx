@@ -13,7 +13,7 @@ import { changesOf, useSchemaEdit } from '@/stores/schema-edit';
 type Loaded = { for: Inspected; details: TableDetails } | { for: Inspected; error: string };
 
 const keyStyle: Record<string, string> = {
-    PK: 'bg-warning-soft text-warning',
+    PK: 'bg-primary-soft text-primary-text',
     FK: 'bg-info-soft text-info',
     UQ: 'bg-muted text-fg2',
 };
@@ -25,7 +25,7 @@ function indexColumns(columns: string) {
 }
 
 const rowAction =
-    'grid size-5 flex-none place-items-center rounded text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50';
+    'grid size-5 flex-none place-items-center rounded text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
 // Shown while the row is hovered or holds focus, so a keyboard user still reaches every action
 const reveal = 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100';
 
@@ -87,7 +87,7 @@ export function TableInspector() {
             ) : (
                 <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-auto px-3.5 pt-3.5 pb-5">
                     <div className="flex flex-col gap-1">
-                        <span className="font-mono text-sm font-medium break-all">{target.table}</span>
+                        <span className="text-sm font-medium break-all">{target.table}</span>
                         <span className="text-xs text-fg3">
                             {target.schema}
                             {connection && <> · {connection.label}</>}
@@ -127,7 +127,7 @@ export function TableInspector() {
                         <button
                             onClick={() => copyName(qualifiedName(connection.kind, target.schema, target.table))}
                             aria-live="polite"
-                            className="-mt-2.5 self-start text-[11px] text-fg3 hover:text-foreground"
+                            className="-mt-2.5 self-start text-xs text-fg3 hover:text-foreground"
                         >
                             {copiedName ? 'Copied' : 'Copy qualified name'}
                         </button>
@@ -139,7 +139,7 @@ export function TableInspector() {
                         </p>
                     )}
                     {!current && (
-                        <p role="status" className="font-mono text-[11px] text-fg4">
+                        <p role="status" className="text-xs text-fg4">
                             loading…
                         </p>
                     )}
@@ -147,7 +147,7 @@ export function TableInspector() {
                     {pending > 0 && (
                         <button
                             onClick={() => useUi.getState().setChangesOpen(true)}
-                            className="-mt-1 flex items-center justify-between gap-2 rounded-md bg-warning-soft px-2.5 py-1.5 text-left text-xs text-foreground outline-none hover:bg-warning-soft/70 focus-visible:ring-2 focus-visible:ring-ring/50"
+                            className="-mt-1 flex items-center justify-between gap-2 rounded-md bg-pencil-soft px-2.5 py-1.5 text-left text-xs text-foreground outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/70"
                         >
                             <span>
                                 {count(pending, 'schema change')} waiting in {target.schema}
@@ -160,7 +160,7 @@ export function TableInspector() {
                         <>
                             <section aria-label="Columns" className="flex flex-col">
                                 <div className="flex items-center justify-between pb-1.5">
-                                    <h3 className="text-[11px] font-medium text-fg3">Columns</h3>
+                                    <h3 className="text-xs font-medium text-fg3">Columns</h3>
                                     {canEdit && (
                                         <button
                                             onClick={() => edits.openEdit(schemaTarget, { kind: 'addColumn', table: target.table })}
@@ -184,11 +184,11 @@ export function TableInspector() {
                                             .filter(Boolean)
                                             .join(' · ')}
                                     >
-                                        <span className="min-w-0 flex-1 truncate font-mono">{c.name}</span>
+                                        <span className="min-w-0 flex-1 truncate">{c.name}</span>
                                         {c.key && (
                                             <span className={cn('rounded-sm px-1 py-px text-[9.5px] font-semibold', keyStyle[c.key])}>{c.key}</span>
                                         )}
-                                        <span className="max-w-32 flex-none truncate font-mono text-[11px] text-fg3">{c.typeName}</span>
+                                        <span className="max-w-32 flex-none truncate text-xs text-fg3">{c.typeName}</span>
                                         {canEdit && (
                                             <span className={cn('absolute inset-y-0 right-0 flex items-center gap-0.5 bg-panel pl-1.5', reveal)}>
                                                 <button
@@ -260,7 +260,7 @@ export function TableInspector() {
                             {(details.indexes.length > 0 || canEdit) && (
                                 <section aria-label="Indexes" className="flex flex-col">
                                     <div className="flex items-center justify-between pb-1.5">
-                                        <h3 className="text-[11px] font-medium text-fg3">Indexes</h3>
+                                        <h3 className="text-xs font-medium text-fg3">Indexes</h3>
                                         {canEdit && (
                                             <button
                                                 onClick={() => edits.openEdit(schemaTarget, { kind: 'addIndex', table: target.table })}
@@ -274,10 +274,10 @@ export function TableInspector() {
                                     </div>
                                     {details.indexes.map((x) => (
                                         <div key={x.name} className="group/row relative flex flex-col gap-px border-b border-border-soft py-1.5">
-                                            <span className="truncate font-mono text-[11.5px]" title={x.name}>
+                                            <span className="truncate text-xs" title={x.name}>
                                                 {x.name}
                                             </span>
-                                            <span className="truncate text-[11px] text-fg3" title={x.columns}>
+                                            <span className="truncate text-xs text-fg3" title={x.columns}>
                                                 {[x.primary ? 'primary' : x.unique ? 'unique' : null, indexColumns(x.columns)]
                                                     .filter(Boolean)
                                                     .join(' · ')}

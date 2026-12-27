@@ -4,6 +4,8 @@ import * as ResizablePrimitive from 'react-resizable-panels';
 function ResizablePanelGroup({ className, ...props }: ResizablePrimitive.GroupProps) {
     return (
         <ResizablePrimitive.Group
+            // src/lib/drag-cursor.ts sets the resize cursors: the library's are ew-resize, and not-allowed on a shut panel
+            disableCursor
             data-slot="resizable-panel-group"
             className={cn('flex h-full w-full aria-[orientation=vertical]:flex-col', className)}
             {...props}

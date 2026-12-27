@@ -12,7 +12,7 @@ function Group({ label, icon, tone, changes }: { label: string; icon: React.Reac
             </h4>
             <ul className="flex flex-col gap-2.5 border-l border-border-soft pl-3.5">
                 {changes.map((c) => (
-                    <li key={c.title + c.detail} className="text-[13px] leading-[1.45] text-fg3">
+                    <li key={c.title + c.detail} className="text-[14px] leading-[1.45] text-fg3">
                         {c.title && <span className="font-medium text-fg">{c.title}. </span>}
                         {c.detail}
                     </li>
@@ -32,12 +32,7 @@ export function ReleaseNotes({ changes }: { changes: Change[] }) {
                 tone="text-primary-text"
                 changes={changes.filter((c) => !c.fixed)}
             />
-            <Group
-                label="Fixed"
-                icon={<Wrench className="size-3.5" aria-hidden />}
-                tone="text-success"
-                changes={changes.filter((c) => c.fixed)}
-            />
+            <Group label="Fixed" icon={<Wrench className="size-3.5" aria-hidden />} tone="text-success" changes={changes.filter((c) => c.fixed)} />
         </div>
     );
 }

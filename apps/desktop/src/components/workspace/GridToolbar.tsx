@@ -95,13 +95,13 @@ export function GridToolbar({ onInsert, onAddColumn, onDuplicate, onDelete, rest
                     </ToolButton>
                 </PopoverTrigger>
                 <PopoverContent side="top" align="start" className="w-44 p-1">
-                    <p className="px-2 py-1 text-[11px] text-fg3">Export {scope}</p>
+                    <p className="px-2 py-1 text-xs text-fg3">Export {scope}</p>
                     {formats.map((f) => (
                         <button
                             key={f.id}
                             type="button"
                             onClick={() => void exportAs(f)}
-                            className="flex h-8 w-full items-center rounded-[5px] px-2 text-left text-[13px] outline-none hover:bg-primary-soft focus-visible:bg-primary-soft"
+                            className="flex h-8 w-full items-center rounded-[5px] px-2 text-left text-[14px] outline-none hover:bg-primary-soft focus-visible:bg-primary-soft"
                         >
                             {f.label}
                         </button>
@@ -109,10 +109,10 @@ export function GridToolbar({ onInsert, onAddColumn, onDuplicate, onDelete, rest
                 </PopoverContent>
             </Popover>
             {limit && (
-                <div className="ml-auto flex items-center gap-1.5 text-[11px] text-fg3">
+                <div className="ml-auto flex items-center gap-1.5 text-xs text-fg3">
                     <span id={limitLabel}>Rows</span>
                     <Select value={String(limit.value)} onValueChange={(v) => limit.onChange(Number(v))}>
-                        <SelectTrigger size="sm" aria-labelledby={limitLabel} className="h-6 w-24 text-xs tabular-nums">
+                        <SelectTrigger size="sm" aria-labelledby={limitLabel} className="h-6 w-24 text-xs">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent position="popper" align="end">

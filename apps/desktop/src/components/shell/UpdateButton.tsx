@@ -60,9 +60,9 @@ export function UpdateButton() {
             <Dialog open={installOpen && !!update} onOpenChange={(open) => !busy && useUpdates.setState({ installOpen: open })}>
                 <DialogContent className="sm:max-w-lg" showCloseButton={!busy}>
                     <DialogHeader>
-                        <p className="font-mono text-[11px] font-medium text-primary-text">Update available</p>
+                        <p className="text-xs font-medium text-primary-text">Update available</p>
                         <DialogTitle className="text-lg">QluePrint {update?.version}</DialogTitle>
-                        <DialogDescription className="flex items-center gap-1.5 font-mono text-xs">
+                        <DialogDescription className="flex items-center gap-1.5 text-xs">
                             <span>{version}</span>
                             <ArrowRight className="size-3" aria-hidden />
                             <span className="text-fg">{update?.version}</span>
@@ -72,11 +72,11 @@ export function UpdateButton() {
                         {changes.length > 0 ? (
                             <ReleaseNotes changes={changes} />
                         ) : (
-                            <p className="text-[13px] text-fg3">No release notes were published for this version.</p>
+                            <p className="text-[14px] text-fg3">No release notes were published for this version.</p>
                         )}
                     </div>
                     {dirty && (
-                        <p className="rounded-md bg-warning-soft px-3 py-2 text-xs text-fg2" role="alert">
+                        <p className="rounded-md bg-info-soft px-3 py-2 text-xs text-fg2" role="alert">
                             You have unsaved queries or table changes. They’re lost in the restart, so save them first.
                         </p>
                     )}
@@ -100,9 +100,7 @@ export function UpdateButton() {
                                     style={{ transform: `scaleX(${progress / 100})` }}
                                 />
                             </div>
-                            <p className="font-mono text-xs text-fg3">
-                                {progress < 100 ? `Downloading ${progress}%` : 'Installing, then restarting…'}
-                            </p>
+                            <p className="text-xs text-fg3">{progress < 100 ? `Downloading ${progress}%` : 'Installing, then restarting…'}</p>
                         </div>
                     ) : (
                         <DialogFooter>

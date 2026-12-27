@@ -143,6 +143,7 @@ export const commands = {
 	removeLocalDatabase: (id: string) => __TAURI_INVOKE<null>("remove_local_database", { id }),
 	deleteLocalDatabaseData: (id: string, confirm: string) => __TAURI_INVOKE<null>("delete_local_database_data", { id, confirm }),
 	listLocalInstances: () => __TAURI_INVOKE<LocalInstance_Serialize[]>("list_local_instances"),
+	listFonts: () => __TAURI_INVOKE<InstalledFont[]>("list_fonts"),
 };
 
 /** Events */
@@ -520,7 +521,9 @@ export type ErrorCode = "invalid_input" | "not_connected" | "connect_failed" | "
 /**  Not possible on this OS or with this package manager; the message has the manual steps. */
 "native_unsupported" | 
 /**  A Docker or package-manager command failed for another reason. */
-"provision_failed";
+"provision_failed" | 
+/**  Listing the installed fonts failed. */
+"fonts_failed";
 
 export type EventKind = "connection_saved" | "connection_opened" | "connection_failed" | "connection_closed" | "connection_forgotten" | 
 /**  A password went into the OS credential store. */
@@ -552,6 +555,12 @@ export type IndexInfo = {
 	columns: string,
 	unique: boolean,
 	primary: boolean,
+};
+
+export type InstalledFont = {
+	family: string,
+	/**  The regular face is fixed-width. */
+	monospace: boolean,
 };
 
 export type InstanceStatus = "creating" | "running" | 

@@ -4,7 +4,15 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { selectTriggerClass } from '@/components/ui/select';
 import { cn } from 'cn';
 
-export type SearchSelectOption = { value: string; label: string; hint?: string };
+export type SearchSelectOption = {
+    value: string;
+    label: string;
+    hint?: string;
+    /** Options with the same group sit together under it as a heading; list them next to each other */
+    group?: string;
+    /** Draws the option's label in this CSS font */
+    fontFamily?: string;
+};
 
 type Props = {
     value: string;
@@ -14,6 +22,11 @@ type Props = {
     placeholder?: string;
     /** Small heading above the list */
     heading?: string;
+    /** A line under the list, for one still loading or that couldn't be read */
+    status?: React.ReactNode;
+    /** Called each time the list opens */
+    onOpen?: () => void;
+    id?: string;
     leading?: React.ReactNode;
     disabled?: boolean;
     title?: string;
@@ -22,6 +35,68 @@ type Props = {
     contentClassName?: string;
 };
 
+type OptionRowProps = {
+    option: SearchSelectOption;
+    index: number;
+    listId: string;
+    picked: boolean;
+    active: boolean;
+    onPick: (option: SearchSelectOption) => void;
+    onPoint: (index: number) => void;
+};
+
+/** Memoized: moving through hundreds of options redraws two rows, not all of them */
+const OptionRow = React.memo(function OptionRow({ option: o, index, listId, picked, active, onPick, onPoint }: OptionRowProps) {
+    return (
+        <div
+            id={`${listId}-${index}`}
+            role="option"
+            aria-selected={picked}
+            title={o.label}
+            onClick={() => onPick(o)}
+            onMouseMove={() => onPoint(index)}
+            className={cn(
+                // Rows out of view aren't drawn, so hundreds of fonts don't all load to open the list
+                'flex h-8 items-center gap-2 rounded-[5px] pr-2 pl-2.5 text-[14px] select-none [content-visibility:auto]',
+                active && 'bg-primary-soft',
+                picked && 'font-medium',
+            )}
+        >
+            <span className="min-w-0 flex-1 truncate" style={{ fontFamily: o.fontFamily }}>
+                {o.label}
+            </span>
+            {o.hint && <span className="flex-none text-xs text-fg3">{o.hint}</span>}
+            {picked && <CheckIcon className="size-4 flex-none text-primary-text" aria-hidden />}
+        </div>
+    );
+});
+
+type OptionsProps = Pick<OptionRowProps, 'listId' | 'onPick' | 'onPoint'> & { shown: SearchSelectOption[]; value: string; active: number };
+
+/** The rows, under their group headings. Its own component so they're only built while the list is open */
+function Options({ shown, value, active, ...row }: OptionsProps) {
+    // Runs of neighbours that share a group, each option keeping its place in the whole list
+    const groups: { name?: string; rows: React.ReactNode[] }[] = [];
+    shown.forEach((o, i) => {
+        if (!groups.length || groups[groups.length - 1].name !== o.group) groups.push({ name: o.group, rows: [] });
+        groups[groups.length - 1].rows.push(
+            <OptionRow key={o.value} option={o} index={i} picked={o.value === value} active={i === active} {...row} />,
+        );
+    });
+    return groups.map((g, n) =>
+        g.name ? (
+            <div key={g.name} role="group" aria-labelledby={`${row.listId}-group-${n}`}>
+                <div role="presentation" id={`${row.listId}-group-${n}`} className="px-2.5 pt-2 pb-1 text-xs text-fg3">
+                    {g.name}
+                </div>
+                {g.rows}
+            </div>
+        ) : (
+            g.rows
+        ),
+    );
+}
+
 /** A Select with a filter box: for lists too long to scan (every database on a server) */
 export function SearchSelect({
     value,
@@ -29,6 +104,8 @@ export function SearchSelect({
     options,
     placeholder,
     heading,
+    status,
+    onOpen,
     leading,
     disabled,
     className,
@@ -38,33 +115,51 @@ export function SearchSelect({
     const [open, setOpen] = React.useState(false);
     const [query, setQuery] = React.useState('');
     const [active, setActive] = React.useState(0);
-    const listRef = React.useRef<HTMLDivElement>(null);
-    const id = React.useId();
+    const listId = React.useId();
 
     const shown = React.useMemo(() => {
         const q = query.trim().toLowerCase();
         return q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options;
     }, [options, query]);
 
+    const selectedAt = () =>
+        Math.max(
+            0,
+            options.findIndex((o) => o.value === value),
+        );
     const onOpenChange = (next: boolean) => {
+        if (next) onOpen?.();
         setOpen(next);
         setQuery('');
-        setActive(
-            Math.max(
-                0,
-                options.findIndex((o) => o.value === value),
-            ),
-        );
+        setActive(selectedAt());
     };
+    // Options that arrive while it's open move the picked one: follow it, unless a search is under way
+    const [count, setCount] = React.useState(options.length);
+    if (count !== options.length) {
+        setCount(options.length);
+        if (!query) setActive(selectedAt());
+    }
+    // Opens on the picked option, and stays on it as more arrive
+    const showPicked = React.useCallback(
+        (list: HTMLDivElement | null) => list?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }),
+        // A new callback per length is what runs it again
+        [options.length],
+    );
     const pick = (o: SearchSelectOption | undefined) => {
         if (!o) return;
         onValueChange(o.value);
         setOpen(false);
     };
+    // The rows' own handle on the latest pick, so a new onValueChange each render doesn't redraw them all
+    const latestPick = React.useRef(pick);
+    React.useEffect(() => {
+        latestPick.current = pick;
+    });
+    const onPick = React.useCallback((o: SearchSelectOption) => latestPick.current(o), []);
     const move = (to: number) => {
         const i = Math.min(Math.max(to, 0), shown.length - 1);
         setActive(i);
-        listRef.current?.children[i]?.scrollIntoView({ block: 'nearest' });
+        document.getElementById(`${listId}-${i}`)?.scrollIntoView({ block: 'nearest' });
     };
     const onKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === 'ArrowDown') move(active + 1);
@@ -75,6 +170,7 @@ export function SearchSelect({
     };
 
     const current = options.find((o) => o.value === value);
+
     return (
         <Popover open={open} onOpenChange={onOpenChange}>
             <PopoverTrigger disabled={disabled} data-slot="select-trigger" data-size="sm" className={cn(selectTriggerClass, className)} {...rest}>
@@ -89,8 +185,8 @@ export function SearchSelect({
                         autoFocus
                         role="combobox"
                         aria-expanded
-                        aria-controls={`${id}-list`}
-                        aria-activedescendant={shown[active] ? `${id}-${active}` : undefined}
+                        aria-controls={listId}
+                        aria-activedescendant={shown[active] ? `${listId}-${active}` : undefined}
                         autoComplete="off"
                         spellCheck={false}
                         value={query}
@@ -101,32 +197,18 @@ export function SearchSelect({
                         onKeyDown={onKeyDown}
                         placeholder="Search…"
                         aria-label="Search"
-                        className="h-9 w-full bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+                        className="h-9 w-full bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
                     />
                 </div>
-                <div ref={listRef} id={`${id}-list`} role="listbox" aria-label={heading} className="max-h-64 overflow-y-auto p-1">
-                    {shown.map((o, i) => (
-                        <div
-                            key={o.value}
-                            id={`${id}-${i}`}
-                            role="option"
-                            aria-selected={o.value === value}
-                            title={o.label}
-                            onClick={() => pick(o)}
-                            onMouseMove={() => setActive(i)}
-                            className={cn(
-                                'flex h-8 cursor-default items-center gap-2 rounded-[5px] pr-2 pl-2.5 text-[13px] select-none',
-                                i === active && 'bg-primary-soft',
-                                o.value === value && 'font-medium',
-                            )}
-                        >
-                            <span className="min-w-0 flex-1 truncate">{o.label}</span>
-                            {o.hint && <span className="flex-none text-[11px] text-fg3">{o.hint}</span>}
-                            {o.value === value && <CheckIcon className="size-4 flex-none text-primary-text" aria-hidden />}
-                        </div>
-                    ))}
-                    {shown.length === 0 && <p className="px-2.5 py-6 text-center text-[13px] text-muted-foreground">No matches</p>}
+                <div ref={showPicked} id={listId} role="listbox" aria-label={heading} className="max-h-64 overflow-y-auto p-1">
+                    <Options shown={shown} value={value} active={active} listId={listId} onPick={onPick} onPoint={setActive} />
+                    {shown.length === 0 && <p className="px-2.5 py-6 text-center text-[14px] text-muted-foreground">No matches</p>}
                 </div>
+                {status && (
+                    <p role="status" className="border-t border-border-soft px-2.5 py-1.5 text-xs text-fg3">
+                        {status}
+                    </p>
+                )}
             </PopoverContent>
         </Popover>
     );

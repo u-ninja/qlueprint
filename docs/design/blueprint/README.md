@@ -43,6 +43,8 @@ Applying a change draws its dashed line solid. That is the one special animation
 | Pencil text | `#835200` | `#f0be62` | Proposed values |
 | Danger | `#b3261e` | `#ff9a8f` | Errors only |
 
+In SQL, keywords are blueprint blue, strings green, functions violet and numbers teal (`#0a6a78` light, `#5fd0dc` dark). Nothing in SQL is amber, because amber only means "not applied yet".
+
 The plan's amber, `#e3a22c`, is too pale for a line on white, so light uses a darker one. Contrast measured in the browser: text pairs that were checked are at least 4.5:1, and the dashed line is at least 3.4:1 in both themes (3:1 is the minimum for a line).
 
 ## Type

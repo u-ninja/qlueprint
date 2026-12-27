@@ -20,7 +20,7 @@ export function AuditDetails() {
 
     if (!event) return <div className="grid h-full place-items-center text-fg3">Select an entry to see its details</div>;
     const { details } = event;
-    const mono = 'font-mono text-xs tabular-nums';
+    const mono = 'font-mono text-xs';
 
     return (
         <section aria-label="Entry details" className="flex h-full flex-col">

@@ -20,6 +20,8 @@ import { referenceOf, type Related } from '@/lib/table-details';
 import { fillTarget, fillValues, parseTsv, sameRect, toTsv, type Rect } from '@/lib/cell-range';
 import { rowsAsCsv, rowsAsInsert, rowsAsJson } from '@/lib/row-copy';
 import { cn, count, isMac } from '@/lib/utils';
+import { textWidth } from '@/lib/fonts';
+import { useUi } from '@/stores/ui';
 
 type Row = (string | null)[];
 
@@ -30,20 +32,31 @@ const HEADER = 30;
 const EDGE = 28;
 
 // Rust decides each column's kind from the driver's type info, for every engine
-const kindWidths: Record<ColumnKind, number> = {
+// temporal and uuid are measured from their sample instead
+const kindWidths: Partial<Record<ColumnKind, number>> = {
     number: 100,
     bool: 84,
-    temporal: 190,
-    uuid: 300,
     json: 280,
     binary: 200,
     text: 180,
 };
 
-/** Fits the type's usual values and the header (name + type label + sort arrow), within reason */
+// The longest usual value of the kinds whose values all look alike
+const samples: Partial<Record<ColumnKind, string>> = {
+    temporal: '0000-00-00 00:00:00.000000+00',
+    uuid: '00000000-0000-0000-0000-000000000000',
+};
+
+/**
+ * Fits the type's usual values and the header (name + type label + link and sort arrows), within reason. Measured, not
+ * counted in characters: the fonts are the user's choice and most are proportional
+ */
 function widthOf({ name, typeName, kind }: ResultColumn) {
-    const byType = kindWidths[kind];
-    const header = name.length * 7.5 + typeName.length * 6.5 + 52;
+    const css = getComputedStyle(document.documentElement);
+    const ui = css.getPropertyValue('--font-ui');
+    const sample = samples[kind];
+    const byType = sample ? textWidth(`14px ${css.getPropertyValue('--font-grid')}`, sample) + 22 : kindWidths[kind]!;
+    const header = textWidth(`500 14px ${ui}`, name) + textWidth(`12px ${ui}`, typeName.toLowerCase()) + 70;
     return Math.round(Math.min(Math.max(byType, header), 420));
 }
 
@@ -215,6 +228,7 @@ export function ResultsGrid({
     const openRelated = (target: Related, column: ResultColumn, value: string) =>
         onOpenRelated?.(target, { column: target.column, kind: filterKindOf(column.kind, column.typeName), op: '=', value });
 
+    const fontEpoch = useUi((s) => s.fontEpoch);
     const columns = useMemo<ColumnDef<Row>[]>(
         () =>
             output.columns.map((column, i) => ({
@@ -224,7 +238,8 @@ export function ResultsGrid({
                 accessorFn: (row) => row[i],
                 size: widthOf(column),
             })),
-        [output.columns],
+        // fontEpoch: newly chosen fonts measure differently
+        [output.columns, fontEpoch],
     );
     const table = useReactTable({
         data,
@@ -629,7 +644,7 @@ export function ResultsGrid({
                                     ref={scrollRef}
                                     tabIndex={0}
                                     aria-label="Results. Ctrl or Command F to find"
-                                    className="h-full overflow-auto text-[12.5px] outline-none select-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                                    className="h-full overflow-auto text-[14px] outline-none select-text focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
                                     onMouseOver={onDragOver}
                                     // One handler for every row number: click selects the row, Shift extends from the anchor row, drag selects a block
                                     onMouseDown={(e) => {
@@ -710,16 +725,14 @@ export function ResultsGrid({
                                                             title={`Sort by ${column.name}${server ? '' : ' (loaded rows)'}${ref ? `\nreferences ${ref.label}` : ''}`}
                                                             className={cn(
                                                                 // Inset ring: an outline would be clipped by the sticky header and its neighbours
-                                                                'group/sort flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
+                                                                'group/sort flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset',
                                                                 numeric && 'justify-end',
                                                             )}
                                                         >
                                                             <span className="truncate font-medium">
                                                                 {flexRender(header.column.columnDef.header, header.getContext())}
                                                             </span>
-                                                            <span className="flex-none font-mono text-[10.5px] text-fg4">
-                                                                {column.typeName.toLowerCase()}
-                                                            </span>
+                                                            <span className="flex-none text-xs text-fg4">{column.typeName.toLowerCase()}</span>
                                                             {ref && (
                                                                 <ArrowUpRight
                                                                     aria-label={`references ${ref.label}`}
@@ -780,8 +793,8 @@ export function ResultsGrid({
                                                         aria-rowindex={item.index + 2}
                                                         className={cn(
                                                             'group absolute left-0 flex w-full border-b border-border-soft hover:bg-hover',
-                                                            deleted && 'bg-danger-soft text-fg3 line-through decoration-fg4',
-                                                            isNew && 'bg-success-soft',
+                                                            deleted && 'text-fg3 line-through decoration-pencil',
+                                                            isNew && 'bg-pencil-soft text-pencil-text',
                                                         )}
                                                         // top, not transform: a transformed row gets its own layer, and WebKit paints those over the overlay scrollbar
                                                         style={{ height: ROW_HEIGHT, top: item.start }}
@@ -794,7 +807,7 @@ export function ResultsGrid({
                                                             title="Click to select the row, drag or Shift-click for more"
                                                             className={cn(
                                                                 gutter,
-                                                                'cursor-default bg-surface font-mono text-[11px] text-fg4 tabular-nums select-none',
+                                                                'cursor-pointer bg-surface text-xs text-fg4 select-none',
                                                                 // The gutter is sticky over the cells, so the translucent tint goes on top of an opaque surface
                                                                 rowSelected && 'bg-linear-to-r from-primary-soft to-primary-soft text-primary-text',
                                                             )}
@@ -812,10 +825,15 @@ export function ResultsGrid({
                                                             const value = change ? change.to : cell.getValue<string | null>();
                                                             const isTyping = input?.row === item.index && input.col === col;
                                                             const locked = editor && lockedAt(item.index, col, key);
+                                                            // Not allowed only says something where other cells can be edited
+                                                            const cursor =
+                                                                !editor || (locked && editor.locked)
+                                                                    ? 'cursor-default'
+                                                                    : locked
+                                                                      ? 'cursor-not-allowed'
+                                                                      : 'cursor-cell';
                                                             const { kind } = output.columns[col];
                                                             const numeric = kind === 'number';
-                                                            // Values compared character by character (figures, times, ids, JSON, bytes) are set in mono
-                                                            const mono = kind !== 'text';
                                                             // Only visible cells render, so checking each one beats keeping a set of every match
                                                             const match = !!query && matchesQuery(value, query);
                                                             const isCurrent = match && matches[at]?.[0] === item.index && matches[at]?.[1] === col;
@@ -868,18 +886,17 @@ export function ResultsGrid({
                                                                     }
                                                                     style={{ width: cell.column.getSize() }}
                                                                     className={cn(
-                                                                        'flex flex-none items-center overflow-hidden px-2.5 whitespace-nowrap',
-                                                                        numeric && 'justify-end tabular-nums',
-                                                                        mono && 'font-mono text-xs',
-                                                                        // NULL reads as a marker, not a value: small mono, muted, never italic
-                                                                        (value === null || (isNew && !change)) && 'font-mono text-[11px] text-fg4',
-                                                                        match && 'bg-warning-soft',
-                                                                        isCurrent && 'ring-1 ring-warning ring-inset',
-                                                                        change && 'relative bg-warning-soft',
+                                                                        'flex flex-none items-center overflow-hidden px-2.5 font-data whitespace-nowrap',
+                                                                        numeric && 'justify-end',
+                                                                        // NULL reads as a marker, not a value: small, muted, never italic
+                                                                        (value === null || (isNew && !change)) && 'text-xs text-fg4',
+                                                                        match && 'bg-info-soft',
+                                                                        isCurrent && 'ring-1 ring-info ring-inset',
+                                                                        change && 'relative bg-pencil-soft text-pencil-text',
                                                                         inRange && 'bg-primary-soft',
                                                                         isSelected && 'bg-primary-soft ring-1 ring-primary ring-inset',
                                                                         ref && 'decoration-fg4 decoration-dotted underline-offset-2 hover:underline',
-                                                                        ref && linking && 'cursor-pointer underline decoration-solid',
+                                                                        ref && linking ? 'cursor-pointer underline decoration-solid' : cursor,
                                                                         isTyping && 'p-0',
                                                                     )}
                                                                 >
@@ -905,7 +922,7 @@ export function ResultsGrid({
                                                                         <>
                                                                             <span
                                                                                 aria-hidden
-                                                                                className="absolute top-1 right-1 size-1.5 rounded-full bg-warning"
+                                                                                className="absolute top-1 right-1 size-1.5 rounded-full bg-pencil"
                                                                             />
                                                                             <span className="sr-only">, changed</span>
                                                                         </>
@@ -1091,9 +1108,9 @@ export function ResultsGrid({
                                     autoComplete="off"
                                     aria-label="Find in results"
                                     spellCheck={false}
-                                    className="w-44 bg-transparent py-1 text-[13px] outline-none placeholder:text-fg4"
+                                    className="w-44 bg-transparent py-1 text-[14px] outline-none placeholder:text-fg4"
                                 />
-                                <span role="status" className="min-w-[7ch] flex-none text-right font-mono text-[11px] text-fg3 tabular-nums">
+                                <span role="status" className="min-w-[7ch] flex-none text-right text-xs text-fg3">
                                     {query ? (matches.length ? `${at + 1} of ${matches.length.toLocaleString()}` : 'No results') : ''}
                                 </span>
                                 <button
@@ -1143,7 +1160,7 @@ export function ResultsGrid({
                         <span
                             role="status"
                             className={cn(
-                                'pointer-events-none absolute right-3 bottom-3 rounded-md bg-elev px-2.5 py-1 text-xs text-fg2 tabular-nums ring-1 ring-border transition-opacity',
+                                'pointer-events-none absolute right-3 bottom-3 rounded-md bg-elev px-2.5 py-1 text-xs text-fg2 ring-1 ring-border transition-opacity',
                                 status ? 'opacity-100' : 'opacity-0',
                             )}
                         >

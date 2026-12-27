@@ -165,17 +165,14 @@ export function CommandPalette({ actions }: { actions: Actions }) {
                             aria-selected={i === current}
                             onMouseEnter={() => setIndex(i)}
                             onClick={() => run(c)}
-                            className={cn(
-                                'flex h-[34px] cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px]',
-                                i === current && 'bg-muted',
-                            )}
+                            className={cn('flex h-[34px] items-center gap-2.5 rounded-md px-2.5 text-[14px]', i === current && 'bg-muted')}
                         >
-                            <span className="w-[58px] flex-none text-[11px] text-fg3">{c.group}</span>
+                            <span className="w-[58px] flex-none text-xs text-fg3">{c.group}</span>
                             <span className="min-w-0 flex-1 truncate text-foreground">{c.label}</span>
-                            {c.keys && <span className="flex-none font-mono text-[11px] text-fg3">{shortcutLabel(c.keys)}</span>}
+                            {c.keys && <span className="flex-none text-xs text-fg3">{shortcutLabel(c.keys)}</span>}
                         </li>
                     ))}
-                    {!shown.length && <li className="p-6 text-center text-[13px] text-fg3">No matches</li>}
+                    {!shown.length && <li className="p-6 text-center text-[14px] text-fg3">No matches</li>}
                 </ul>
             </DialogContent>
         </Dialog>

@@ -38,7 +38,7 @@ import { WhereBar } from './WhereBar';
 import { cn, explainShortcut, runShortcut } from '@/lib/utils';
 
 // Figures and meta in the tab strip: the running timer and, once done, the result summary in its place
-const meta = 'font-mono text-[11px] tabular-nums';
+const meta = 'text-xs';
 
 const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const seconds = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -88,7 +88,7 @@ function Empty({ text, keys, does }: { text: string; keys: string; does: string 
             <div className="flex flex-col items-center gap-2">
                 <span>{text}</span>
                 <span className="text-xs">
-                    <Kbd className="px-1.5 font-mono text-fg2">{keys}</Kbd> {does} the query, or just the selected part
+                    <Kbd className="px-1.5 text-fg2">{keys}</Kbd> {does} the query, or just the selected part
                 </span>
             </div>
         </div>
@@ -225,13 +225,13 @@ function ResultsView({ at: picked, setAt, shape, setShape }: ResultSetProps) {
                             aria-selected={i === at}
                             onClick={() => setAt(i)}
                             className={cn(
-                                'flex h-6 flex-none items-center gap-1.5 rounded-[5px] px-2 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                                'flex h-6 flex-none items-center gap-1.5 rounded-[5px] px-2 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/70',
                                 i === at ? 'bg-primary-soft text-foreground' : 'text-fg3 hover:bg-hover hover:text-fg2',
                             )}
                         >
                             Result {i + 1}
                             {set.ok && (
-                                <span className="font-mono text-[10.5px] text-fg4 tabular-nums">
+                                <span className="text-xs text-fg4">
                                     {set.output.capped ? `${set.output.rows.length.toLocaleString()}+` : set.output.rowsAffected.toLocaleString()}
                                 </span>
                             )}
@@ -298,7 +298,7 @@ function MessagesView() {
         <ol className="h-full overflow-auto py-2 font-mono text-xs select-text">
             {messages.map((m, i) => (
                 <li key={i} className="flex items-baseline gap-3.5 px-4 py-1">
-                    <span className="flex-none text-fg4 tabular-nums">{time.format(m.at)}</span>
+                    <span className="flex-none text-fg4">{time.format(m.at)}</span>
                     <span className={cn('w-11 flex-none', m.ok ? 'text-success' : 'text-danger')}>{m.ok ? 'OK' : 'ERROR'}</span>
                     <span className="min-w-0 whitespace-pre-wrap text-fg2">{m.text}</span>
                 </li>
@@ -307,7 +307,7 @@ function MessagesView() {
     );
 }
 
-const figures = 'text-right font-mono text-[11.5px] tabular-nums';
+const figures = 'text-right text-xs';
 const planGrid = 'grid grid-cols-[minmax(0,1fr)_minmax(3rem,13.75rem)_5.5rem_9rem] items-center gap-4 px-4';
 // One step deeper per level, as in the mockup
 const indent = (depth: number) => ({ paddingLeft: depth * 18 });
@@ -342,7 +342,7 @@ function tableNamed(c: Connection, database: string, name: string): Inspected | 
     return schema && { connectionId: c.id, database: mysql ? c.database : database, schema: schema.name, table: name };
 }
 
-/** Estimated rows, and when analyzed the actual ones, in the warning colour when they're 10× apart */
+/** Estimated rows, and when analyzed the actual ones, in the notice colour when they're 10× apart */
 function Rows({ node }: { node: PlanNode }) {
     const { estRows: est, actualRows: actual } = node;
     if (actual == null) return <span className={cn(figures, 'text-fg3')}>{est == null ? '—' : rows(est)}</span>;
@@ -353,7 +353,7 @@ function Rows({ node }: { node: PlanNode }) {
             title={est == null ? undefined : `Estimated ${rows(est)} rows${node.loops && node.loops > 1 ? ' per loop' : ''}, got ${rows(actual)}`}
         >
             {est != null && <span className="text-fg4">{rows(est)} → </span>}
-            <span className={missed ? 'text-warning' : undefined}>{rows(actual)}</span>
+            <span className={missed ? 'text-info' : undefined}>{rows(actual)}</span>
         </span>
     );
 }
@@ -375,7 +375,7 @@ function PlanSteps({ plan }: { plan: QueryPlan }) {
     if (!nodes.length) return <div className="grid h-full place-items-center text-fg3">The database returned no steps for this query</div>;
     return (
         <div className="h-full overflow-auto py-1.5">
-            <div className={cn(planGrid, 'py-1.5 text-[11px] text-fg4')} aria-hidden>
+            <div className={cn(planGrid, 'py-1.5 text-xs text-fg4')} aria-hidden>
                 <span>Step</span>
                 <span />
                 <span className="text-right">{analyzed ? 'Time' : 'Cost'}</span>
@@ -386,10 +386,10 @@ function PlanSteps({ plan }: { plan: QueryPlan }) {
                     const v = value(n);
                     const table = n.relation && connection && database !== undefined ? tableNamed(connection, database, n.relation) : undefined;
                     return (
-                        <li key={i} className={cn(planGrid, 'py-1.5 text-[12.5px] hover:bg-hover')}>
+                        <li key={i} className={cn(planGrid, 'py-1.5 text-[14px] hover:bg-hover')}>
                             <div className="flex min-w-0 items-center gap-2" style={indent(n.depth)}>
                                 {n.depth > 0 && (
-                                    <span className="font-mono text-fg4" aria-hidden>
+                                    <span className="text-fg4" aria-hidden>
                                         ↳
                                     </span>
                                 )}
@@ -400,15 +400,15 @@ function PlanSteps({ plan }: { plan: QueryPlan }) {
                                             type="button"
                                             onClick={() => inspect(table)}
                                             title={`Show ${table.schema}.${n.relation} in the inspector`}
-                                            className="flex-none rounded-sm font-mono text-[11.5px] text-fg2 underline-offset-2 hover:text-primary-text hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                                            className="flex-none rounded-sm text-xs text-fg2 underline-offset-2 hover:text-primary-text hover:underline focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none"
                                         >
                                             {n.relation}
                                         </button>
                                     ) : (
-                                        <span className="flex-none font-mono text-[11.5px] text-fg2">{n.relation}</span>
+                                        <span className="flex-none text-xs text-fg2">{n.relation}</span>
                                     ))}
                                 {n.detail && (
-                                    <span className="min-w-0 truncate font-mono text-[11.5px] text-fg3" title={n.detail}>
+                                    <span className="min-w-0 truncate text-xs text-fg3" title={n.detail}>
                                         {n.detail}
                                     </span>
                                 )}
@@ -431,7 +431,7 @@ function PlanSteps({ plan }: { plan: QueryPlan }) {
                             {n.warnings.map((w) => (
                                 <span
                                     key={w}
-                                    className="col-span-full flex items-center gap-1.5 text-[11.5px] text-warning"
+                                    className="col-span-full flex items-center gap-1.5 text-xs text-info"
                                     style={indent(n.depth + (n.depth > 0 ? 1 : 0))}
                                 >
                                     <TriangleAlert className="size-3 flex-none" aria-hidden />
@@ -493,7 +493,7 @@ function QueryPlanView() {
     return <PlanView plan={plan} empty={<Empty text="Explain a query to see how the database runs it" keys={explainShortcut} does="explains" />} />;
 }
 
-const tab = 'flex-none px-0.5 text-[13px]';
+const tab = 'flex-none px-0.5 text-[14px]';
 
 /** The Results / Messages / Plan switcher of a query or table tab; `children` fill the rest of the row */
 function PanelHeader({ children }: { children: ReactNode }) {
@@ -673,6 +673,7 @@ export function TableResults({ tab: t }: { tab: TableTab }) {
             onValueChange={(v) => setPanel(v as ResultsTab)}
             aria-label={name}
             className="flex min-h-0 flex-1 flex-col gap-0 bg-surface"
+            data-busy={t.runningSince !== null || t.plan?.runningSince != null || t.saving || undefined}
         >
             <PanelHeader>
                 <span className="h-4 w-px flex-none bg-border-soft" aria-hidden />
@@ -807,7 +808,12 @@ export function ResultsPanel() {
     const [at, setAt] = useResultSet(lastRun);
     const [shape, setShape] = useShape(lastRun, at);
     return (
-        <Tabs value={resultsTab} onValueChange={(v) => setResultsTab(v as ResultsTab)} className="h-full gap-0 bg-surface">
+        <Tabs
+            value={resultsTab}
+            onValueChange={(v) => setResultsTab(v as ResultsTab)}
+            className="h-full gap-0 bg-surface"
+            data-busy={running || undefined}
+        >
             <PanelHeader>
                 <div className="ml-auto min-w-0 truncate">
                     <Status />

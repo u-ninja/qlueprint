@@ -211,10 +211,7 @@ function EditForm({ target, edit, reveal, c }: { target: Target; edit: Edit; rev
                                 {columns.map((col) => {
                                     const at = indexColumns.indexOf(col);
                                     return (
-                                        <label
-                                            key={col}
-                                            className="flex h-7 cursor-pointer items-center gap-2 rounded px-2 text-[13px] hover:bg-hover"
-                                        >
+                                        <label key={col} className="flex h-7 items-center gap-2 rounded px-2 text-[14px] hover:bg-hover">
                                             <input
                                                 type="checkbox"
                                                 checked={at >= 0}
@@ -223,7 +220,7 @@ function EditForm({ target, edit, reveal, c }: { target: Target; edit: Edit; rev
                                                 }
                                             />
                                             <span className="min-w-0 flex-1 truncate">{col}</span>
-                                            {at >= 0 && <span className="font-mono text-[11px] text-fg3 tabular-nums">{at + 1}</span>}
+                                            {at >= 0 && <span className="text-xs text-fg3">{at + 1}</span>}
                                         </label>
                                     );
                                 })}

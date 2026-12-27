@@ -44,6 +44,7 @@ fn main() {
         "remove_local_database",
         "delete_local_database_data",
         "list_local_instances",
+        "list_fonts",
     ]);
 
     // Tauri embeds its Windows manifest (Common Controls v6) only into the app binary, so test

@@ -19,6 +19,7 @@ mod audit;
 mod chrome;
 mod db;
 mod entra;
+mod fonts;
 mod inspect;
 mod local;
 mod mssql;
@@ -72,6 +73,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             local::remove_local_database,
             local::delete_local_database_data,
             local::list_local_instances,
+            fonts::list_fonts,
         ])
         // Provisioning progress for "Create local database"
         .events(collect_events![local::LocalProgress])

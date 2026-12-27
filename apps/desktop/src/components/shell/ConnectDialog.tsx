@@ -304,12 +304,12 @@ function PickEngine({ selected, onPick }: { selected: Engine; onPick: (id: Engin
                         type="button"
                         autoFocus={e.id === selected}
                         onClick={() => onPick(e.id)}
-                        className="flex items-center gap-3 rounded-lg border border-border-soft px-3 py-3 text-left transition-colors hover:border-border hover:bg-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                        className="flex items-center gap-3 rounded-lg border border-border-soft px-3 py-3 text-left transition-colors hover:border-border hover:bg-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
                     >
                         <EngineLogo id={e.id} className="size-7 flex-none" />
                         <span className="min-w-0">
                             <span className="block font-medium">{engineName[e.id]}</span>
-                            <span className="block font-mono text-[11px] text-fg4">{e.port ? `port ${e.port}` : 'file'}</span>
+                            <span className="block text-xs text-fg4">{e.port ? `port ${e.port}` : 'file'}</span>
                         </span>
                     </button>
                 ))}
@@ -475,7 +475,7 @@ function MssqlLogin({ values, change, edit }: { values: Values; change: (patch: 
                     </SelectContent>
                 </Select>
                 {method.hint && (
-                    <p id="connect-auth-hint" className={cn('text-xs', method.warn ? 'text-warning' : 'text-fg3')}>
+                    <p id="connect-auth-hint" className={cn('text-xs', method.warn ? 'text-info' : 'text-fg3')}>
                         {method.hint}
                     </p>
                 )}
@@ -520,7 +520,7 @@ function MssqlAdvanced({ values, change }: { values: Values; change: (patch: Par
                 disabled={!encrypt}
             />
             {encrypt && values.trustServerCertificate && (
-                <p role="note" className="text-sm text-warning">
+                <p role="note" className="text-sm text-info">
                     Anyone between you and the server could pose as it. Keep this for servers you run yourself.
                 </p>
             )}
@@ -781,7 +781,7 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
                         )}
                         {server && (
                             <details className="group">
-                                <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-md text-fg2 select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                                <summary className="flex w-fit list-none items-center gap-1 rounded-md text-fg2 select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
                                     <ChevronRightIcon className="size-3.5 transition-transform ease-spring group-open:rotate-90" aria-hidden />
                                     Advanced
                                 </summary>
@@ -819,7 +819,7 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
                                 spellCheck={false}
                                 aria-invalid={!!stringError && !!text.trim()}
                                 aria-describedby="connect-string-result"
-                                className="w-full resize-none rounded-lg border border-input bg-transparent px-2.5 py-1.5 font-mono text-xs break-all transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
+                                className="w-full resize-none rounded-lg border border-input bg-transparent px-2.5 py-1.5 font-mono text-xs break-all transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 aria-invalid:border-destructive dark:bg-input/30"
                             />
                         </div>
                         <div id="connect-string-result" aria-live="polite">

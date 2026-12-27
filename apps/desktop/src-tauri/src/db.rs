@@ -570,6 +570,8 @@ pub enum ErrorCode {
     NativeUnsupported,
     /// A Docker or package-manager command failed for another reason.
     ProvisionFailed,
+    /// Listing the installed fonts failed.
+    FontsFailed,
 }
 
 impl CommandError {

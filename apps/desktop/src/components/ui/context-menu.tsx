@@ -33,7 +33,7 @@ function ContextMenuItem({ className, ...props }: React.ComponentProps<typeof Co
         <ContextMenuPrimitive.Item
             data-slot="context-menu-item"
             className={cn(
-                "relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-primary-soft focus:text-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+                "relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-primary-soft focus:text-foreground data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
                 className,
             )}
             {...props}
@@ -58,11 +58,7 @@ function ContextMenuDestructiveItem({ className, ...props }: React.ComponentProp
 /** A small heading over a group of items */
 function ContextMenuLabel({ className, ...props }: React.ComponentProps<typeof ContextMenuPrimitive.Label>) {
     return (
-        <ContextMenuPrimitive.Label
-            data-slot="context-menu-label"
-            className={cn('px-1.5 py-1 text-[11px] font-medium text-fg4', className)}
-            {...props}
-        />
+        <ContextMenuPrimitive.Label data-slot="context-menu-label" className={cn('px-1.5 py-1 text-xs font-medium text-fg4', className)} {...props} />
     );
 }
 

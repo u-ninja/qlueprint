@@ -40,7 +40,7 @@ function SearchFilter() {
                 spellCheck={false}
                 name="audit-search"
                 autoComplete="off"
-                className="h-7 pl-8 text-[13px]"
+                className="h-7 pl-8 text-[14px]"
             />
         </div>
     );
@@ -104,7 +104,7 @@ function IntegrityStatus() {
             <span className="flex min-w-0 items-center gap-1.5 text-fg2">
                 <ShieldCheck className="size-3.5 flex-none text-success" aria-hidden />
                 <span className="truncate">
-                    Chain intact · <span className="font-mono text-xs tabular-nums">{entries(integrity.entries)}</span>
+                    Chain intact · <span className="text-xs">{entries(integrity.entries)}</span>
                 </span>
             </span>
         );
@@ -113,7 +113,7 @@ function IntegrityStatus() {
         <span className="flex min-w-0 items-center gap-1.5 text-danger">
             <ShieldAlert className="size-3.5 flex-none" aria-hidden />
             <button type="button" className="truncate underline-offset-2 hover:underline" onClick={() => brokenId !== null && select(brokenId)}>
-                Chain broken at entry <span className="font-mono text-xs tabular-nums">#{brokenId}</span>
+                Chain broken at entry <span className="text-xs">#{brokenId}</span>
             </button>
         </span>
     );
@@ -173,7 +173,7 @@ function StatusStrip() {
     return (
         <div className="flex h-8 flex-none items-center gap-3 border-b border-border-soft px-3.5 text-xs text-fg3">
             <span>
-                <span className="font-mono tabular-nums">{entries(loaded)}</span>
+                {entries(loaded)}
                 {hasMore ? ', more as you scroll' : ''}
             </span>
             {exportError && (
@@ -192,8 +192,8 @@ function FailedWrites() {
     const failedWrites = useAudit((s) => s.failedWrites);
     if (failedWrites === 0) return null;
     return (
-        <p role="status" className="flex flex-none items-center gap-2 border-b border-border-soft bg-warning-soft px-3.5 py-1.5 text-fg2">
-            <TriangleAlert className="size-3.5 flex-none text-warning" aria-hidden />
+        <p role="status" className="flex flex-none items-center gap-2 border-b border-border-soft bg-info-soft px-3.5 py-1.5 text-fg2">
+            <TriangleAlert className="size-3.5 flex-none text-info" aria-hidden />
             {entries(failedWrites)} couldn’t be written since launch. Their actions still ran
         </p>
     );

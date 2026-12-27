@@ -51,6 +51,8 @@ tauri-plugin-process = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-autostart = "2"
+# Installed font names for Settings (MIT, no network); reads the system and per-user folders
+fontdb = "0.24"
 
 # tiberius 0.13.0 plus the TDS federated-authentication (ADAL/MSAL) workflow, so an Entra sign-in
 # can ask the server which tenant it trusts. See vendor/tiberius/QLUEPRINT_PATCH.md

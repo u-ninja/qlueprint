@@ -37,7 +37,7 @@ export function SchemaChanges({ target, heading = true }: { target: Target; head
     return (
         <section aria-label={`Pending changes to ${target.schema}`} className="flex min-h-0 flex-col">
             <div className="flex min-h-9 flex-none flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1">
-                <h2 className="text-[13px] font-medium">
+                <h2 className="text-[14px] font-medium">
                     {count(changes.length, 'schema change')}
                     {heading && <span className="font-normal text-fg3"> in {target.schema}</span>}
                 </h2>
@@ -73,7 +73,7 @@ export function SchemaChanges({ target, heading = true }: { target: Target; head
                 </div>
             </div>
             {error && (
-                <p role="alert" className="border-t border-border-soft bg-danger-soft px-3 py-1.5 text-[13px] text-danger">
+                <p role="alert" className="border-t border-border-soft bg-danger-soft px-3 py-1.5 text-[14px] text-danger">
                     {error}
                 </p>
             )}
@@ -81,7 +81,7 @@ export function SchemaChanges({ target, heading = true }: { target: Target; head
                 {changes.map((c) => (
                     <li key={c.id} className="flex items-start gap-2 border-b border-border-soft px-3 py-1.5 last:border-b-0">
                         <div className="min-w-0 flex-1">
-                            <p className="text-[13px]">{describeChange(c)}</p>
+                            <p className="text-[14px]">{describeChange(c)}</p>
                             <pre className="mt-0.5 overflow-x-auto font-mono text-[11.5px] leading-snug text-fg3">
                                 {changeSql(kind, target.schema, c)}
                             </pre>

@@ -86,7 +86,7 @@ export function ValuePanel({ column, row, value, onClose }: Props) {
     const number = column.kind === 'number' && value !== null && value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : undefined;
 
     const copy = () => copyText(pretty ?? value);
-    const toggle = 'rounded px-1.5 py-0.5 text-[11px] hover:bg-hover hover:text-foreground aria-pressed:bg-hover aria-pressed:text-foreground';
+    const toggle = 'rounded px-1.5 py-0.5 text-xs hover:bg-hover hover:text-foreground aria-pressed:bg-hover aria-pressed:text-foreground';
     const icon = 'grid size-6 flex-none place-items-center rounded text-fg3 hover:bg-hover hover:text-foreground';
 
     return (
@@ -98,8 +98,8 @@ export function ValuePanel({ column, row, value, onClose }: Props) {
                 <span className="min-w-0 truncate font-medium" title={column.name}>
                     {column.name}
                 </span>
-                <span className="flex-none font-mono text-[10.5px] text-fg4">{column.typeName.toLowerCase()}</span>
-                <span className="flex-none font-mono text-[10.5px] text-fg4 tabular-nums">row {row.toLocaleString()}</span>
+                <span className="flex-none text-xs text-fg4">{column.typeName.toLowerCase()}</span>
+                <span className="flex-none text-xs text-fg4">row {row.toLocaleString()}</span>
                 <span className="ml-auto flex items-center gap-0.5">
                     {json !== undefined && (
                         <span role="group" aria-label="View as" className="mr-1 flex text-fg3">
@@ -140,14 +140,14 @@ export function ValuePanel({ column, row, value, onClose }: Props) {
                 {value === null ? (
                     <NullMark />
                 ) : (
-                    <pre className={cn('font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap', !pretty && 'text-foreground')}>
+                    <pre className={cn('font-data leading-5 wrap-anywhere whitespace-pre-wrap', !pretty && 'text-foreground')}>
                         {pretty ? <JsonView text={pretty} /> : value || <span className="text-fg4">(empty string)</span>}
                     </pre>
                 )}
             </div>
 
             {value !== null && (
-                <footer className="flex h-6 flex-none items-center gap-3 border-t border-border-soft px-3 font-mono text-[11px] text-fg4 tabular-nums">
+                <footer className="flex h-6 flex-none items-center gap-3 border-t border-border-soft px-3 text-xs text-fg4">
                     <span>{count(value.length, 'character')}</span>
                     <span>{count(value.split('\n').length, 'line')}</span>
                 </footer>

@@ -85,7 +85,7 @@ function ProviderOption(props: {
             disabled={disabled}
             onClick={() => onChoose(value)}
             className={cn(
-                'flex flex-1 flex-col items-start gap-0.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50',
+                'flex flex-1 flex-col items-start gap-0.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none disabled:opacity-50',
                 current === value ? 'border-primary bg-primary-soft' : 'border-border-soft hover:border-border hover:bg-hover',
             )}
         >

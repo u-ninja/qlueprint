@@ -211,7 +211,7 @@ export function GridMenu({
                                                 onSelect={() => onOpenRelated(r, value)}
                                                 title={`${r.schema}.${r.table} where ${r.column} = ${short(value)}`}
                                             >
-                                                <span className="truncate font-mono">
+                                                <span className="truncate font-data">
                                                     {r.table}.{r.column}
                                                 </span>
                                             </ContextMenuItem>
@@ -227,13 +227,13 @@ export function GridMenu({
                     <ContextMenuItem onSelect={() => (value === null ? by('null') : by('=', day ?? value))}>
                         <Filter aria-hidden />
                         <span className="truncate">
-                            Only <span className="font-mono">{short(day ?? value ?? null)}</span>
+                            Only <span className="font-data">{short(day ?? value ?? null)}</span>
                         </span>
                     </ContextMenuItem>
                     <ContextMenuItem onSelect={() => (value === null ? by('not null') : by('<>', value))}>
                         <FilterX aria-hidden />
                         <span className="truncate">
-                            Hide <span className="font-mono">{short(value ?? null)}</span>
+                            Hide <span className="font-data">{short(value ?? null)}</span>
                         </span>
                     </ContextMenuItem>
                     {value !== null && value !== undefined && (ordered || kind === 'text') && (
@@ -247,19 +247,19 @@ export function GridMenu({
                                     <>
                                         <ContextMenuItem onSelect={() => by('>', day ?? value)}>
                                             {kind === 'number' ? 'Greater than' : 'After'}{' '}
-                                            <span className="truncate font-mono">{short(day ?? value)}</span>
+                                            <span className="truncate font-data">{short(day ?? value)}</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem onSelect={() => by('<', day ?? value)}>
                                             {kind === 'number' ? 'Less than' : 'Before'}{' '}
-                                            <span className="truncate font-mono">{short(day ?? value)}</span>
+                                            <span className="truncate font-data">{short(day ?? value)}</span>
                                         </ContextMenuItem>
                                         {kind === 'number' && (
                                             <>
                                                 <ContextMenuItem onSelect={() => by('>=', value)}>
-                                                    At least <span className="truncate font-mono">{short(value)}</span>
+                                                    At least <span className="truncate font-data">{short(value)}</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem onSelect={() => by('<=', value)}>
-                                                    At most <span className="truncate font-mono">{short(value)}</span>
+                                                    At most <span className="truncate font-data">{short(value)}</span>
                                                 </ContextMenuItem>
                                             </>
                                         )}
@@ -267,10 +267,10 @@ export function GridMenu({
                                 ) : (
                                     <>
                                         <ContextMenuItem onSelect={() => by('contains', value)}>
-                                            Contains <span className="truncate font-mono">{short(value)}</span>
+                                            Contains <span className="truncate font-data">{short(value)}</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem onSelect={() => by('starts', value)}>
-                                            Starts with <span className="truncate font-mono">{short(value)}</span>
+                                            Starts with <span className="truncate font-data">{short(value)}</span>
                                         </ContextMenuItem>
                                     </>
                                 )}
@@ -285,7 +285,7 @@ export function GridMenu({
             )}
 
             <ContextMenuLabel className="truncate">
-                Column <span className="font-mono">{name}</span>
+                Column <span className="font-medium">{name}</span>
             </ContextMenuLabel>
             <ContextMenuItem onSelect={() => onSort({ column: name, desc: false })}>
                 <ArrowUp aria-hidden />

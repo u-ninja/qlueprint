@@ -17,9 +17,9 @@ import { useQuery } from '@/stores/query';
 import { LOCAL_WORKSPACE, useUi, workspaceOf, type WorkspaceInfo } from '@/stores/ui';
 import { cn, count } from '@/lib/utils';
 
-const item = 'group flex h-8 items-center gap-2 rounded-md px-2 text-left text-[13px] outline-none hover:bg-hover focus-visible:bg-hover';
+const item = 'group flex h-8 items-center gap-2 rounded-md px-2 text-left text-[14px] outline-none hover:bg-hover focus-visible:bg-hover';
 const action =
-    'grid size-6 place-items-center rounded text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50';
+    'grid size-6 place-items-center rounded text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
 
 /** A workspace's name field: new or renamed, Enter keeps it, Escape leaves it */
 function NameField({ initial, onDone }: { initial: string; onDone: (name: string | null) => void }) {
@@ -46,7 +46,7 @@ function NameField({ initial, onDone }: { initial: string; onDone: (name: string
                 placeholder="Client name…"
                 autoComplete="off"
                 aria-label="Workspace name"
-                className="h-7 text-[13px]"
+                className="h-7 text-[14px]"
             />
         </form>
     );
@@ -102,7 +102,7 @@ export function WorkspaceSwitcher() {
                         aria-haspopup="dialog"
                         aria-expanded={open}
                         title="Switch workspace"
-                        className="flex h-7 max-w-48 flex-none items-center gap-1 rounded-md px-2 text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                        className="flex h-7 max-w-48 flex-none items-center gap-1 rounded-md px-2 text-fg2 transition-colors outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
                     >
                         <span className="truncate">{name}</span>
                         <ChevronDown className="size-3.5 flex-none text-fg4" aria-hidden />
@@ -124,7 +124,7 @@ export function WorkspaceSwitcher() {
                                             type="button"
                                             onClick={() => show(w.id)}
                                             aria-current={w.id === current || undefined}
-                                            className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                                            className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
                                         >
                                             <Check className={cn('size-3.5 flex-none text-primary', w.id !== current && 'invisible')} aria-hidden />
                                             <span className={cn('truncate', w.id === current && 'font-medium')}>{w.name}</span>
@@ -132,7 +132,7 @@ export function WorkspaceSwitcher() {
                                         {/* One slot for every row, so counts line up: the count, or on hover and focus the row's actions */}
                                         <span className="grid w-13 flex-none justify-items-end">
                                             <span
-                                                className="col-start-1 row-start-1 self-center pr-1.5 text-xs text-fg4 tabular-nums group-focus-within:invisible group-hover:invisible"
+                                                className="col-start-1 row-start-1 self-center pr-1.5 text-xs text-fg4 group-focus-within:invisible group-hover:invisible"
                                                 title={count(connectionsIn(w.id), 'connection')}
                                             >
                                                 {connectionsIn(w.id)}

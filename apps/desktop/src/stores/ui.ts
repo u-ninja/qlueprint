@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { motion, setMotion, type Motion } from '@/lib/spring';
+import { fontChoices, fontStack, quoteFamily, usedFonts, type FontChoice, type FontChoices, type FontSlot } from '@/lib/fonts';
 
 export type Theme = 'light' | 'dark' | 'system';
 export type View = 'workspace' | 'connections' | 'servers' | 'queries' | 'history' | 'audit' | 'settings';
@@ -26,6 +27,11 @@ export const workspaceOf = (placement: Record<string, string>, savedId: string) 
 type UiState = {
     theme: Theme;
     motion: Motion;
+    /** The interface, table data and SQL fonts */
+    fonts: FontChoices;
+    setFont: (slot: FontSlot, choice: FontChoice) => void;
+    /** Counts up once newly chosen fonts have loaded, for what measures text (grid columns, Monaco). Not remembered */
+    fontEpoch: number;
     /** Look for a newer release each time the app opens */
     checkUpdates: boolean;
     /** The version whose "What's new" was last shown, so each update shows it once */
@@ -82,6 +88,9 @@ export const useUi = create<UiState>()(
         (set) => ({
             theme: 'system',
             motion: 'spring',
+            fonts: fontChoices(),
+            setFont: (slot, choice) => set((s) => ({ fonts: { ...s.fonts, [slot]: choice } })),
+            fontEpoch: 0,
             checkUpdates: true,
             seenVersion: null,
             setSeenVersion: (seenVersion) => set({ seenVersion }),
@@ -135,6 +144,7 @@ export const useUi = create<UiState>()(
             partialize: ({
                 theme,
                 motion,
+                fonts,
                 checkUpdates,
                 seenVersion,
                 view,
@@ -147,6 +157,7 @@ export const useUi = create<UiState>()(
             }) => ({
                 theme,
                 motion,
+                fonts,
                 checkUpdates,
                 seenVersion,
                 view,
@@ -162,6 +173,7 @@ export const useUi = create<UiState>()(
                 return {
                     ...current,
                     ...saved,
+                    fonts: fontChoices(saved.fonts),
                     view: isView(saved.view) ? saved.view : current.view,
                 };
             },
@@ -220,11 +232,27 @@ function applyTheme(reveal = false) {
         .catch(() => {});
 }
 
-// Runs at import, before the first render, so the saved theme and motion apply without a flash
+/** Points the CSS font variables (index.css) at the chosen fonts and loads them */
+function applyFonts() {
+    const { fonts } = useUi.getState();
+    const { style } = document.documentElement;
+    style.setProperty('--font-ui', fontStack(fonts, 'interface'));
+    style.setProperty('--font-grid', fontStack(fonts, 'data'));
+    style.setProperty('--mono', fontStack(fonts, 'sql'));
+    const loads = usedFonts(fonts).map((f) => f.load().then(() => document.fonts.load(`14px ${quoteFamily(f.family)}`)));
+    void Promise.allSettled(loads).then(() => useUi.setState((s) => ({ fontEpoch: s.fontEpoch + 1 })));
+    // The interface font comes first in usedFonts
+    return loads[0].catch(() => {});
+}
+
+// Runs at import, before the first render, so the saved theme, fonts and motion apply without a flash
 applyTheme();
+/** main.tsx renders once this settles, so the first paint is already in the interface font */
+export const fontsReady = applyFonts();
 setMotion(useUi.getState().motion);
 useUi.subscribe((s, prev) => {
     if (s.theme !== prev.theme) applyTheme(true);
     if (s.motion !== prev.motion) setMotion(s.motion);
+    if (s.fonts !== prev.fonts) void applyFonts();
 });
 systemDark.addEventListener('change', () => applyTheme());

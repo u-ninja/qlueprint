@@ -21,7 +21,7 @@ export const calendarClass = 'self-center bg-transparent p-0 [--cell-size:--spac
 export const calendarClassNames = {
     month: 'flex w-full flex-col gap-2',
     caption_label: 'text-xs font-medium select-none',
-    weekday: 'flex-1 text-[11px] font-normal text-muted-foreground select-none',
+    weekday: 'flex-1 text-xs font-normal text-muted-foreground select-none',
     week: 'mt-1 flex w-full',
     day_button: 'text-xs',
 };
@@ -81,7 +81,7 @@ export function ColumnFilterForm({ column, kind, initial, onApply, onClear }: Pr
             placeholder={kind === 'text' ? 'Value…' : undefined}
             autoFocus={autoFocus}
             spellCheck={false}
-            className="h-8 font-mono text-xs"
+            className="h-8 font-data"
         />
     );
     const timeField = (label: string, v: string, set: (v: string) => void) => (
@@ -92,14 +92,14 @@ export function ColumnFilterForm({ column, kind, initial, onApply, onClear }: Pr
             value={v}
             onChange={(e) => set(e.target.value)}
             aria-label={label}
-            className="h-7 w-32 px-2 font-mono text-[11px]"
+            className="h-7 w-32 px-2 font-data text-xs"
         />
     );
 
     return (
         <form onSubmit={submit} className="flex flex-col gap-2">
             <p className="text-xs text-fg3">
-                Filter <span className="font-mono text-foreground">{column}</span>
+                Filter <span className="text-foreground">{column}</span>
             </p>
             <Select value={op} onValueChange={(v) => setOp(v as FilterOp)}>
                 <SelectTrigger size="sm" aria-label="Condition" className="w-full">
@@ -163,12 +163,12 @@ export function ColumnFilterForm({ column, kind, initial, onApply, onClear }: Pr
                             {timed ? timeField('To time', toTime, setToTime) : <span />}
                         </div>
                     )}
-                    {n === 2 && !timed && <p className="text-[11px] text-fg4">Both days included</p>}
+                    {n === 2 && !timed && <p className="text-xs text-fg4">Both days included</p>}
                 </>
             )}
 
             {backwards && (
-                <p role="alert" className="text-[11px] text-danger">
+                <p role="alert" className="text-xs text-danger">
                     The start comes after the end.
                 </p>
             )}

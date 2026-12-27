@@ -22,15 +22,13 @@ export function ChooseEngine({ templates, onChoose }: { templates: Template[]; o
                         <button
                             type="button"
                             onClick={() => onChoose(t.engine)}
-                            className="flex w-full items-baseline gap-3 rounded-lg border border-border-soft px-3 py-2.5 text-left transition-colors hover:border-border hover:bg-hover focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                            className="flex w-full items-baseline gap-3 rounded-lg border border-border-soft px-3 py-2.5 text-left transition-colors hover:border-border hover:bg-hover focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
                         >
                             <span className="min-w-0 flex-1">
                                 <span className="block font-medium">{t.name}</span>
                                 <span className="block text-fg3">{t.description}</span>
                             </span>
-                            <span className="flex-none font-mono text-[11px] text-fg4">
-                                {t.versions.length ? t.versions.map((v) => v.id).join(' / ') : 'file'}
-                            </span>
+                            <span className="flex-none text-xs text-fg4">{t.versions.length ? t.versions.map((v) => v.id).join(' / ') : 'file'}</span>
                         </button>
                     </li>
                 ))}

@@ -23,14 +23,14 @@ type TableNodeData = { table: GraphTable; focus: boolean };
 export type TableFlowNode = Node<TableNodeData, 'table'>;
 
 const markClass: Record<Mark, string> = {
-    new: 'text-success',
-    dropped: 'text-danger line-through',
-    renamed: 'text-warning',
+    new: 'text-pencil-text',
+    dropped: 'text-fg3 line-through decoration-pencil',
+    renamed: 'text-pencil-text',
 };
 
 const keyIcon = (key: string | null) =>
     key === 'PK' ? (
-        <KeyRound className="size-3 text-warning" aria-label="Primary key" />
+        <KeyRound className="size-3 text-primary-text" aria-label="Primary key" />
     ) : key === 'FK' ? (
         <Link2 className="size-3 text-primary-text" aria-label="Foreign key" />
     ) : null;
@@ -47,17 +47,28 @@ function Row({ table, column }: { table: string; column: GraphColumn }) {
             onKeyDown={menuKey}
             style={{ height: ROW }}
             className={cn(
-                'relative flex items-center gap-2 px-3 text-[12.5px] outline-none focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
-                column.mark === 'new' && 'bg-success-soft',
-                column.mark === 'dropped' && 'bg-danger-soft',
+                'relative flex items-center gap-2 px-3 text-[14px] outline-none focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset',
+                column.mark === 'new' && 'bg-pencil-soft',
             )}
         >
             {/* A dot on each side so an edge can leave by the side that faces the other table. Dragging from a dot to another column links the first to it */}
-            <Handle id={handleId(column.name, 'l')} type="source" position={Position.Left} className="diagram-handle" isConnectable={column.mark !== 'dropped'} />
+            <Handle
+                id={handleId(column.name, 'l')}
+                type="source"
+                position={Position.Left}
+                className="diagram-handle"
+                isConnectable={column.mark !== 'dropped'}
+            />
             <span className="grid size-3.5 flex-none place-items-center">{keyIcon(column.key)}</span>
             <span className={cn('min-w-0 flex-1 truncate', column.mark && markClass[column.mark])}>{column.name}</span>
-            <span className="flex-none truncate font-mono text-[11px] text-fg3">{column.type}</span>
-            <Handle id={handleId(column.name, 'r')} type="source" position={Position.Right} className="diagram-handle" isConnectable={column.mark !== 'dropped'} />
+            <span className="flex-none truncate text-xs text-fg3">{column.type}</span>
+            <Handle
+                id={handleId(column.name, 'r')}
+                type="source"
+                position={Position.Right}
+                className="diagram-handle"
+                isConnectable={column.mark !== 'dropped'}
+            />
         </div>
     );
     if (!graph || column.mark === 'dropped') return row;
@@ -97,20 +108,20 @@ function TableNodeView({ data }: NodeProps<TableFlowNode>) {
             tabIndex={editable ? 0 : undefined}
             onKeyDown={menuKey}
             style={{ height: HEADER }}
-            className="flex items-center gap-2 rounded-t-[7px] border-b border-border-soft bg-header px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            className="flex items-center gap-2 rounded-t-[7px] border-b border-border-soft bg-header px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
         >
             <Table2 className="size-3.5 flex-none text-fg3" aria-hidden />
-            <span className={cn('min-w-0 flex-1 truncate text-[13px] font-medium', table.mark && markClass[table.mark])}>{table.name}</span>
+            <span className={cn('min-w-0 flex-1 truncate text-[14px] font-medium', table.mark && markClass[table.mark])}>{table.name}</span>
         </div>
     );
     const footerButton =
-        'nodrag nopan flex h-6 items-center gap-1 rounded px-1.5 text-xs text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50';
+        'nodrag nopan flex h-6 items-center gap-1 rounded px-1.5 text-xs text-fg3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
     return (
         <div
             style={{ width: NODE_WIDTH }}
             className={cn(
                 'rounded-lg border bg-surface shadow-sm',
-                table.mark === 'new' ? 'border-success/60' : dropped ? 'border-danger/60 opacity-70' : focus ? 'border-primary' : 'border-border',
+                table.mark === 'new' ? 'border-pencil' : dropped ? 'border-pencil opacity-70' : focus ? 'border-primary' : 'border-border',
             )}
         >
             {editable ? (

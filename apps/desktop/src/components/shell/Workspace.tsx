@@ -76,7 +76,7 @@ function Welcome() {
                     })}
                 </ul>
                 <p className="mt-5 text-xs text-fg3">
-                    <Kbd className="px-1.5 font-mono text-fg2">{runShortcut}</Kbd> runs the query
+                    <Kbd className="px-1.5 text-fg2">{runShortcut}</Kbd> runs the query
                 </p>
             </div>
         </section>
@@ -127,7 +127,7 @@ function NothingOpen() {
                         <Fragment key={what}>
                             <dt>{what}</dt>
                             <dd>
-                                <Kbd className="px-1.5 font-mono text-fg2">{keys}</Kbd>
+                                <Kbd className="px-1.5 text-fg2">{keys}</Kbd>
                             </dd>
                         </Fragment>
                     ))}

@@ -15,7 +15,7 @@ export function WhatsNew() {
         <Dialog open={shown.length > 0} onOpenChange={(open) => !open && setSeen(version)}>
             <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
-                    <p className="font-mono text-[11px] font-medium text-primary-text">Updated{seen ? ` from ${seen}` : ''}</p>
+                    <p className="text-xs font-medium text-primary-text">Updated{seen ? ` from ${seen}` : ''}</p>
                     <DialogTitle className="text-lg">What’s new in QluePrint {version}</DialogTitle>
                     <DialogDescription>Here’s what changed since you last opened it.</DialogDescription>
                 </DialogHeader>
@@ -23,7 +23,7 @@ export function WhatsNew() {
                     {shown.map((r, i) => (
                         <article key={r.version} className="flex flex-col gap-3">
                             {shown.length > 1 && (
-                                <h3 className="flex items-center gap-2 font-mono text-[11px] font-medium text-fg3">
+                                <h3 className="flex items-center gap-2 text-xs font-medium text-fg3">
                                     {r.version}
                                     {i === 0 && <span className="rounded-full bg-primary-soft px-1.5 py-px text-primary-text">Latest</span>}
                                 </h3>

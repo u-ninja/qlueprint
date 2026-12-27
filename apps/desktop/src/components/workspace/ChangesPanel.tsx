@@ -27,7 +27,7 @@ import { CellEditor, NullMark, type CellField } from './CellEditor';
 import { useTableEditing } from './ResultsPanel';
 
 const icon =
-    'grid size-6 flex-none place-items-center rounded text-fg3 outline-none transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50';
+    'grid size-6 flex-none place-items-center rounded text-fg3 outline-none transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70';
 // Hidden until the change is hovered or holds focus, so a keyboard user still reaches every action
 const reveal = 'opacity-0 transition-opacity group-hover/change:opacity-100 group-focus-within/change:opacity-100 [@media(hover:none)]:opacity-100';
 
@@ -121,14 +121,14 @@ function ChangeLine({
                 type="button"
                 onClick={() => showTab(tabId, { row: rowKey, column })}
                 title={`Show ${column} in the grid`}
-                className="truncate rounded text-left font-mono text-[11px] leading-5 text-fg3 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="truncate rounded text-left text-xs leading-5 text-fg3 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
             >
                 {column}
             </button>
             <div className="min-w-0 text-xs leading-5">
                 {/* A new row has no old value */}
                 {row.op !== 'insert' && (
-                    <del title={from ?? 'NULL'} className="block truncate text-fg4 decoration-fg4/70">
+                    <del title={from ?? 'NULL'} className="block truncate font-data text-fg4 decoration-pencil">
                         <span className="sr-only">was </span>
                         <Value value={from} />
                     </del>
@@ -144,16 +144,16 @@ function ChangeLine({
                         className="h-5 w-full min-w-0 rounded bg-elev px-1 text-foreground ring-1 ring-primary outline-none"
                     />
                 ) : (
-                    <ins className="flex min-w-0 items-center gap-1.5 text-foreground no-underline">
+                    <ins className="flex min-w-0 items-center gap-1.5 font-data text-pencil-text no-underline">
                         {/* The grid's staged-cell dot, so the two read as the same thing */}
-                        <span aria-hidden className="size-1.5 flex-none rounded-full bg-warning" />
+                        <span aria-hidden className="size-1.5 flex-none rounded-full bg-pencil" />
                         <span className="sr-only">now </span>
                         <button
                             type="button"
                             disabled={!canEdit}
                             onClick={() => setEditing(true)}
                             title={to ?? 'NULL'}
-                            className="min-w-0 truncate rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 enabled:hover:bg-hover"
+                            className="min-w-0 truncate rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/70 enabled:hover:bg-hover"
                         >
                             <Value value={to} />
                         </button>
@@ -221,7 +221,7 @@ const RowCard = memo(function RowCard({
                     type="button"
                     onClick={() => showTab(tabId, { row: rowKey, column: columns[0] ?? '' })}
                     title="Show this row in the grid"
-                    className="min-w-0 truncate rounded font-mono text-[11px] text-fg2 tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="min-w-0 truncate rounded text-xs text-fg2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70"
                 >
                     {key}
                 </button>
@@ -296,15 +296,15 @@ function TableChanges({ tab, shown, busy, filtering }: { tab: TableTab; shown: S
                     type="button"
                     onClick={() => showTab(tab.id)}
                     title={`Show ${tab.schema}.${tab.table}`}
-                    className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/70"
                 >
                     {connection && <EngineLogo id={connection.kind} className="size-4 flex-none" />}
                     <span className="min-w-0">
                         <span className="flex items-baseline gap-1.5">
-                            <span className="truncate text-[13px] font-medium">{tab.table}</span>
-                            <span className="flex-none font-mono text-[11px] text-fg4 tabular-nums">{n.toLocaleString()}</span>
+                            <span className="truncate text-[14px] font-medium">{tab.table}</span>
+                            <span className="flex-none text-xs text-fg4">{n.toLocaleString()}</span>
                         </span>
-                        <span className="block truncate text-[11px] text-fg3">{where}</span>
+                        <span className="block truncate text-xs text-fg3">{where}</span>
                     </span>
                 </button>
                 <DiscardButton
@@ -403,7 +403,7 @@ export function ChangesPanel() {
             <header className="flex h-10 flex-none items-center gap-2 border-b border-border-soft pr-2 pl-3.5">
                 <h2 className="font-semibold">Changes</h2>
                 {total > 0 && (
-                    <span className="truncate text-xs text-fg3 tabular-nums">
+                    <span className="truncate text-xs text-fg3">
                         {count(total, 'change')} in {count(tabs.length, 'table')}
                     </span>
                 )}
@@ -420,7 +420,7 @@ export function ChangesPanel() {
 
             {total >= FILTER_AT && (
                 <div className="flex-none border-b border-border-soft p-2">
-                    <label className="flex h-7 items-center gap-2 rounded-md bg-elev px-2 text-xs ring-1 ring-border-soft focus-within:ring-2 focus-within:ring-ring/50">
+                    <label className="flex h-7 items-center gap-2 rounded-md bg-elev px-2 text-xs ring-1 ring-border-soft focus-within:ring-2 focus-within:ring-ring/70">
                         <Search className="size-3.5 flex-none text-fg4" aria-hidden />
                         <input
                             type="search"
@@ -451,7 +451,7 @@ export function ChangesPanel() {
                 {tabs.length === 0 ? (
                     pending.length > 0 ? null : (
                         <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-xs">
-                            <p className="text-[13px] text-fg2">No unsaved changes</p>
+                            <p className="text-[14px] text-fg2">No unsaved changes</p>
                             <p className="max-w-60 text-pretty text-fg3">
                                 Double-click a cell in a table to edit it, or paste and drag the fill handle over a range. Edits wait here until you
                                 save them.
@@ -500,7 +500,7 @@ export function ChangesPanel() {
                     </div>
                     {total > 0 && (
                         <div className="flex items-center gap-2">
-                            <p className="min-w-0 flex-1 text-[11px] text-fg4">Each table saves in its own transaction</p>
+                            <p className="min-w-0 flex-1 text-xs text-fg4">Each table saves in its own transaction</p>
                             <DiscardButton
                                 label="Discard all"
                                 title={`Discard all ${count(total, 'change')}?`}

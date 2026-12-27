@@ -44,16 +44,16 @@ function ChangesButton() {
             aria-pressed={open}
             title={total ? `${label} · ${saveShortcut} in a table also opens them` : label}
             className={cn(
-                'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs transition-[color,background-color,scale] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-97',
+                'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs transition-[color,background-color,scale] outline-none focus-visible:ring-2 focus-visible:ring-ring/70 active:scale-97',
                 // Pending edits: a light circles the edge and a reflection crosses the face (index.css)
                 total ? 'changes-live text-foreground' : 'text-fg4 hover:bg-hover hover:text-fg2',
-                open && 'ring-1 ring-warning',
+                open && 'ring-1 ring-pencil',
             )}
         >
             {total > 0 && <span className="changes-sheen" aria-hidden />}
             <FilePen className="size-3.5" aria-hidden />
             Changes
-            {total > 0 && <span className="font-mono text-[11px] tabular-nums">{total.toLocaleString()}</span>}
+            {total > 0 && <span className="text-xs">{total.toLocaleString()}</span>}
         </button>
     );
 }
@@ -101,7 +101,7 @@ export function TopBar() {
             <button
                 type="button"
                 onClick={() => useUi.getState().setPaletteOpen(true)}
-                className="mx-auto flex h-7 w-[clamp(180px,calc(100vw-760px),400px)] min-w-0 items-center gap-2 rounded-md border border-border-soft bg-background pr-1.5 pl-2.5 text-[12.5px] text-fg3 transition-colors outline-none hover:border-border hover:text-fg2 focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="mx-auto flex h-7 w-[clamp(180px,calc(100vw-760px),400px)] min-w-0 items-center gap-2 rounded-md border border-border-soft bg-background pr-1.5 pl-2.5 text-[14px] text-fg3 transition-colors outline-none hover:border-border hover:text-fg2 focus-visible:ring-2 focus-visible:ring-ring/70"
             >
                 <Search className="size-3.5 flex-none" aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-left">Search tables, queries, commands…</span>

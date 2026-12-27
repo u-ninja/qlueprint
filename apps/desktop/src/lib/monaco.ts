@@ -1,6 +1,7 @@
 import { loader } from '@monaco-editor/react';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import * as monaco from './monaco-editor';
+import { useUi } from '@/stores/ui';
 
 // Bundled Monaco instead of @monaco-editor/react's default CDN copy, so the editor works offline
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
@@ -68,6 +69,10 @@ function applyTheme() {
             'list.activeSelectionForeground': tokenHex('--fg'),
             'list.activeSelectionIconForeground': tokenHex('--fg2'),
             'list.hoverBackground': tokenHex('--hover'),
+            // Monaco's own bracket colors include gold, and amber here means a proposed change
+            ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`editorBracketHighlight.foreground${n}`, tokenHex('--fg2')])),
+            'editorError.foreground': tokenHex('--danger'),
+            'editorWarning.foreground': tokenHex('--info'),
             focusBorder: tokenHex('--focus'),
             'scrollbarSlider.background': tokenHex('--hover'),
         },
@@ -79,10 +84,13 @@ applyTheme();
 // src/stores/ui.ts sets data-theme on <html>; follow it, including system theme flips
 new MutationObserver(applyTheme).observe(document.documentElement, { attributeFilter: ['data-theme'] });
 
-export const FONT_FAMILY = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim();
+/** The SQL font chosen in Settings */
+export const fontFamily = () => getComputedStyle(document.documentElement).getPropertyValue('--mono').trim();
 
-// Monaco measures glyphs once; if the font arrives later the cursor drifts off the text.
-// Wait for this font specifically: fonts.ready can resolve before Monaco has requested it.
-void document.fonts.load(`13px ${FONT_FAMILY}`).then(() => monaco.editor.remeasureFonts());
+// Monaco measures glyphs once; if the font arrives later the cursor drifts off the text. The epoch counts up
+// once the chosen fonts have loaded, at launch and after each change
+useUi.subscribe((s, prev) => {
+    if (s.fontEpoch !== prev.fontEpoch) monaco.editor.remeasureFonts();
+});
 
 export { monaco };
