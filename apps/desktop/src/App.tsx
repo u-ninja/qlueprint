@@ -16,6 +16,7 @@ import { AuditLog } from '@/components/audit/AuditLog';
 import { SettingsPage } from '@/components/settings/SettingsPage';
 import { CreateLocalDialog } from '@/components/local/CreateLocalDialog';
 import { SchemaEditDialog } from '@/components/diagram/SchemaEditDialog';
+import { ImportDialog } from '@/components/workspace/ImportDialog';
 import { DatabaseDialog } from '@/components/shell/DatabaseDialog';
 import { HostKeyDialog } from '@/components/shell/HostKeyDialog';
 import { useUi } from '@/stores/ui';
@@ -325,6 +326,8 @@ function App() {
             <SchemaEditDialog />
             {/* Opened from the explorer's menus */}
             <DatabaseDialog />
+            {/* Opened from a table's menu in the explorer and a table tab's toolbar */}
+            <ImportDialog />
             {/* Asked by any connect that reaches an SSH server for the first time */}
             <HostKeyDialog />
         </div>

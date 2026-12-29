@@ -10,7 +10,7 @@ Mode: gated (it writes to the user's data, and "all or nothing" is a promise). S
 - There is no read-only connection flag in `db.rs` or `saved.rs`. Writes are guarded only by the SQL checks in `plan.rs:211`.
 
 ## 1. Parsing
-- **Crate:** `csv_core` (MIT/Unlicense), pinned: the no-allocation state machine under `csv`. We feed it from a fixed buffer, so memory is flat and we can cap a record and see whether a cell was quoted. The `csv` crate has neither.
+- **Tokenizer:** our own, in `src-tauri/src/import.rs` (built 2026-12-29). It reads from a fixed buffer, so memory is flat, caps a record at 16 MiB and reports whether each cell was quoted; `csv_core` was the plan, but it doesn't report quoting. `encoding_rs` decodes; `csv` and `proptest` are test-only, to check the tokenizer against.
 - **Encoding:** `encoding_rs_io` wraps the file and decodes to UTF-8 on the fly. `encoding_rs` maps ISO-8859-1 to windows-1252, so the list has one entry for both.
 
 | Input | Handling |
@@ -22,7 +22,7 @@ Mode: gated (it writes to the user's data, and "all or nothing" is a promise). S
 
 - **Separator:** sniff the first 64 KiB. Count `,` `;` `\t` `|` per line outside quotes; pick the one with the same non-zero count on most lines. The user can override. Quote is `"` by default, with `""` as the escape; a backslash escape is an option.
 - **Header:** guess yes if row 1 has no cell that parses as a number or date while row 2 has one. A checkbox overrides it.
-- **NULL vs empty string:** the dialog has one setting, "Treat as NULL", with the choices *empty cell* (default), *the word NULL*, *custom text*, *never*. A quoted `""` is always an empty string, even in the first mode (`csv_core` reports quoting, so this is decidable). For a NOT NULL text column, an empty cell stays an empty string.
+- **NULL vs empty string:** the dialog has one setting, "Treat as NULL", with the choices *empty cell* (default), *the word NULL*, *custom text*, *never*. A quoted `""` is always an empty string, even in the first mode (the tokenizer reports quoting, so this is decidable). For a NOT NULL text column, an empty cell stays an empty string.
 - **Big files:** read the file in a blocking task (`spawn_blocking`) and hand batches to the async writer over a bounded channel (capacity 2 batches). A batch is capped by **bytes** as well as rows: 4 MiB, and on MySQL/MariaDB also below `@@max_allowed_packet` (read at start; 4 MiB by default on 5.7) minus a 25% margin. A batch always holds at least one row, even a 16 MiB one. This also keeps each statement under MySQL's `max_allowed_packet`. Memory is about two batches, whatever the file size. Progress comes from bytes read against file size, so no first pass is needed.
 - **Malicious lines:** the `csv` crate has no record-size limit, so the tokenizer is `csv_core` (or our own), which lets us stop a record at 16 MiB. A longer one fails with its line number. No cap on file size. Lines are counted by the tokenizer, which handles newlines inside quotes.
 

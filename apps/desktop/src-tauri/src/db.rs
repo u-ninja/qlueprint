@@ -330,7 +330,56 @@ pub(crate) enum Pool {
     Sqlite(SqlitePool),
 }
 
+/// The engine behind a pool, for SQL that differs from one to the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Dialect {
+    Postgres,
+    Mysql,
+    Mssql,
+    Sqlite,
+}
+
+impl Dialect {
+    /// `ident` as this engine quotes an identifier.
+    pub(crate) fn name(self, ident: &str) -> String {
+        match self {
+            Self::Mysql => crate::inspect::quote_ident(ident, '`'),
+            Self::Mssql => mssql::quote(ident),
+            Self::Postgres | Self::Sqlite => crate::inspect::quote_ident(ident, '"'),
+        }
+    }
+}
+
+/// A file the user picked in a native dialog (`dialog` names it in the message): inside the fs
+/// scope the dialog widened, which the UI can't do for any other path. A file to read must also
+/// be a regular file, as a pipe or a device would block the read for ever.
+pub(crate) fn chosen_file(
+    app: &tauri::AppHandle,
+    path: &str,
+    dialog: &str,
+    reading: bool,
+) -> Result<(), CommandError> {
+    use tauri_plugin_fs::FsExt;
+    require(path, "File")?;
+    if !app.fs_scope().is_allowed(path) {
+        return Err(invalid(format!("Choose the file in the {dialog} dialog.")));
+    }
+    if reading && !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return Err(invalid("Choose a file, not a folder or a device."));
+    }
+    Ok(())
+}
+
 impl Pool {
+    pub(crate) fn dialect(&self) -> Dialect {
+        match self {
+            Pool::Postgres(_) => Dialect::Postgres,
+            Pool::Mysql(_) => Dialect::Mysql,
+            Pool::Mssql(_) => Dialect::Mssql,
+            Pool::Sqlite(_) => Dialect::Sqlite,
+        }
+    }
+
     pub(crate) async fn close(self) {
         match self {
             Pool::Postgres(p) => p.close().await,

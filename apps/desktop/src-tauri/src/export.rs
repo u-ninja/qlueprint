@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
@@ -15,25 +15,23 @@ use sqlx::postgres::PgPool;
 use sqlx::sqlite::SqlitePool;
 use sqlx::{AssertSqlSafe, Either, Executor, Row, SqlSafeStr};
 use tauri::{AppHandle, State};
-use tauri_plugin_fs::FsExt;
 use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 use crate::audit::{Audit, EventKind};
 use crate::cancel::{self, release, release_sqlite, stopped, supervise, unless_stopped};
-use crate::db::{CommandError, Connections, ErrorCode, Pool, invalid, query_failed, require};
-use crate::inspect::quote_ident;
+use crate::db::{
+    CommandError, Connections, Dialect, ErrorCode, Pool, chosen_file, invalid, query_failed, require,
+};
 use crate::mssql::MssqlPool;
 use crate::plan::{one_statement, read_only};
 use crate::query::{
     ColumnKind, QueryOutput, ResultColumn, audit_base, column_type, columns_of, elapsed_ms,
     mysql_cell, name_columns, non_empty, pg_cell, run_details, sqlite_cell, sqlite_type,
-    use_database,
+    use_database, Throttle,
 };
 use crate::saved::Saved;
 
-/// Progress is reported at most this often.
-const PROGRESS_EVERY: Duration = Duration::from_millis(200);
 /// Rows per INSERT statement at most: SQL Server takes no more than 1000.
 const BATCH_ROWS: usize = 500;
 /// An INSERT statement past this size is closed, well under MySQL's `max_allowed_packet`.
@@ -92,11 +90,7 @@ pub async fn export_query(
     audit: State<'_, Audit>,
 ) -> Result<ExportDone, CommandError> {
     require(&request.sql, "Query")?;
-    require(&request.path, "File")?;
-    // The dialog puts the chosen file in the fs scope; the UI can't name any other
-    if !app.fs_scope().is_allowed(&request.path) {
-        return Err(invalid("Choose the file in the Save dialog."));
-    }
+    chosen_file(&app, &request.path, "Save", false)?;
     let progress = |rows| {
         let _ = ExportProgress {
             run_id: run_id.clone(),
@@ -141,12 +135,7 @@ async fn export_from(
         .ok()
         .filter(|statement| read_only(&without_strings(statement)))
         .ok_or_else(|| invalid("Only a single SELECT (or WITH, VALUES, TABLE) can be exported."))?;
-    let dialect = match &pool {
-        Pool::Postgres(_) => Dialect::Postgres,
-        Pool::Mysql(_) => Dialect::Mysql,
-        Pool::Mssql(_) => Dialect::Mssql,
-        Pool::Sqlite(_) => Dialect::Sqlite,
-    };
+    let dialect = pool.dialect();
     let table = match (request.format, request.table) {
         (RowFormat::Sql, None) => return Err(invalid("Table name is required.")),
         (_, table) => table.unwrap_or_default(),
@@ -361,58 +350,40 @@ impl Drop for Temp {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Dialect {
-    Postgres,
-    Mysql,
-    Mssql,
-    Sqlite,
-}
-
-impl Dialect {
-    fn name(self, name: &str) -> String {
-        match self {
-            Self::Mysql => quote_ident(name, '`'),
-            Self::Mssql => crate::mssql::quote(name),
-            Self::Postgres | Self::Sqlite => quote_ident(name, '"'),
-        }
+/// `sqlValue` of sql-quote.ts, plus binary as each engine writes it.
+fn sql_value(dialect: Dialect, out: &mut String, value: Option<&str>, kind: ColumnKind) {
+    let Some(value) = value else {
+        return out.push_str("NULL");
+    };
+    if kind == ColumnKind::Number && is_number(value.trim()) {
+        return out.push_str(value.trim());
     }
-
-    /// `sqlValue` of sql-quote.ts, plus binary as each engine writes it.
-    fn value(self, out: &mut String, value: Option<&str>, kind: ColumnKind) {
-        let Some(value) = value else {
-            return out.push_str("NULL");
+    // Binary cells read `\x…`, which only Postgres takes back as a string
+    if kind == ColumnKind::Binary
+        && dialect != Dialect::Postgres
+        && let Some(hex) = value.strip_prefix("\\x")
+        && hex.len().is_multiple_of(2)
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        let _ = match dialect {
+            Dialect::Mssql => write!(out, "0x{hex}"),
+            _ => write!(out, "X'{hex}'"),
         };
-        if kind == ColumnKind::Number && is_number(value.trim()) {
-            return out.push_str(value.trim());
-        }
-        // Binary cells read `\x…`, which only Postgres takes back as a string
-        if kind == ColumnKind::Binary
-            && self != Self::Postgres
-            && let Some(hex) = value.strip_prefix("\\x")
-            && hex.len().is_multiple_of(2)
-            && hex.bytes().all(|b| b.is_ascii_hexdigit())
-        {
-            let _ = match self {
-                Self::Mssql => write!(out, "0x{hex}"),
-                _ => write!(out, "X'{hex}'"),
-            };
-            return;
-        }
-        if self == Self::Mssql {
-            out.push('N');
-        }
-        out.push('\'');
-        for c in value.chars() {
-            match c {
-                '\'' => out.push_str("''"),
-                // MySQL reads a backslash as an escape
-                '\\' if self == Self::Mysql => out.push_str("\\\\"),
-                c => out.push(c),
-            }
-        }
-        out.push('\'');
+        return;
     }
+    if dialect == Dialect::Mssql {
+        out.push('N');
+    }
+    out.push('\'');
+    for c in value.chars() {
+        match c {
+            '\'' => out.push_str("''"),
+            // MySQL reads a backslash as an escape
+            '\\' if dialect == Dialect::Mysql => out.push_str("\\\\"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
 }
 
 /// `-?digits(.digits)?([eE][+-]?digits)?`, the NUMBER of sql-quote.ts.
@@ -486,7 +457,7 @@ struct Writer<'a, W: Write> {
     batch_rows: usize,
     batch_bytes: usize,
     progress: &'a (dyn Fn(u64) + Send + Sync),
-    reported: Instant,
+    reported: Throttle,
 }
 
 impl<'a, W: Write> Writer<'a, W> {
@@ -511,7 +482,7 @@ impl<'a, W: Write> Writer<'a, W> {
             batch_rows: 0,
             batch_bytes: 0,
             progress,
-            reported: Instant::now(),
+            reported: Throttle::new(),
         }
     }
 
@@ -556,8 +527,7 @@ impl<'a, W: Write> Writer<'a, W> {
     fn row(&mut self, cells: &[Option<String>]) -> Result<(), CommandError> {
         self.write_row(cells).map_err(file_failed)?;
         self.rows += 1;
-        if self.reported.elapsed() >= PROGRESS_EVERY {
-            self.reported = Instant::now();
+        if self.reported.due() {
             (self.progress)(self.rows);
         }
         Ok(())
@@ -602,8 +572,7 @@ impl<'a, W: Write> Writer<'a, W> {
                     if i > 0 {
                         line.push_str(", ");
                     }
-                    self.dialect
-                        .value(line, cell.as_deref(), self.columns[i].kind);
+                    sql_value(self.dialect, line, cell.as_deref(), self.columns[i].kind);
                 }
                 line.push(')');
                 self.batch_rows += 1;

@@ -56,6 +56,8 @@ type Props = {
     scope: string;
     /** A table tab's: the whole table can be written straight to a file, not just the loaded rows */
     whole?: WholeExport;
+    /** A table tab's: opens the CSV import for its table */
+    onImport?: () => void;
     fileName: string;
     onError: (message: string) => void;
 };
@@ -92,7 +94,8 @@ const widthOf = (label: string) => Math.ceil(textWidth(`500 14px ${document.docu
 
 /** One row: change rows, export and reload; what doesn't fit, and the rarer things, are in More */
 export function GridToolbar(props: Props) {
-    const { onInsert, onAddColumn, onDuplicate, onDelete, restore, refresh, limit, rowsPicked, formats, scope, whole, fileName, onError } = props;
+    const { onInsert, onAddColumn, onDuplicate, onDelete, restore, refresh, limit, rowsPicked, formats, scope, whole, onImport, fileName, onError } =
+        props;
     const { el, room, views } = useContext(ToolbarSlot);
     const exporting = useExport((s) => (whole && s.current.key === whole.key ? s.current : null));
     const running = useExport(() => !!whole && runs.running(exportKey(whole.key)));
@@ -208,7 +211,7 @@ export function GridToolbar(props: Props) {
                     <RefreshIcon className={cn(refresh.busy && 'animate-spin')} aria-hidden />
                 </Button>
             )}
-            {(more.length > 0 || exportInMore || onAddColumn || limit || views) && (
+            {(more.length > 0 || exportInMore || onAddColumn || onImport || limit || views) && (
                 <Menu
                     trigger={
                         <Button type="button" variant="ghost" size="icon" data-more aria-label="More" title="More">
@@ -231,6 +234,7 @@ export function GridToolbar(props: Props) {
                         </MenubarSub>
                     )}
                     {onAddColumn && <MenubarItem onSelect={onAddColumn}>Add column…</MenubarItem>}
+                    {onImport && <MenubarItem onSelect={onImport}>Import CSV…</MenubarItem>}
                     {limit && (
                         <MenubarSub>
                             <MenubarSubTrigger>Rows to load</MenubarSubTrigger>

@@ -133,7 +133,13 @@ type Props = {
     /** Where a table tab's table lives, so its columns can be edited (staged for review) from the grid; not for a view */
     schemaTarget?: Target;
     /** The strip under the grid: reload, the row limit, and the name exports start with */
-    toolbar: { fileName: string; refresh?: { run: () => void; busy: boolean; blocked?: string }; limit?: Limit; whole?: WholeExport };
+    toolbar: {
+        fileName: string;
+        refresh?: { run: () => void; busy: boolean; blocked?: string };
+        limit?: Limit;
+        whole?: WholeExport;
+        onImport?: () => void;
+    };
 };
 
 /** Virtualized, resizable, sortable, filterable grid for one result set, with find (Ctrl/Cmd+F) */
@@ -678,6 +684,7 @@ export function ResultsGrid({
                     fileName={toolbar.fileName}
                     scope={count(exported.length, 'row')}
                     whole={toolbar.whole}
+                    onImport={toolbar.onImport}
                     formats={[
                         { id: 'csv', label: 'CSV', ext: 'csv', text: () => rowsAsCsv(output.columns, exported) },
                         { id: 'json', label: 'JSON', ext: 'json', text: () => rowsAsJson(output.columns, exported) },

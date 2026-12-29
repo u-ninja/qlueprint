@@ -112,7 +112,7 @@ pub struct MssqlLogin {
 /// SQL Server's default port; a named instance on it is looked up through the SQL Server Browser.
 pub(crate) const DEFAULT_PORT: u16 = 1433;
 
-type Tds = Client<Compat<TcpStream>>;
+pub(crate) type Tds = Client<Compat<TcpStream>>;
 
 /// A pooled connection unused this long is checked with a round trip before it's handed out:
 /// Azure closes idle connections, and a laptop changes networks.
@@ -408,6 +408,30 @@ impl Pooled {
             self.discard();
         }
         result.map_err(query_failed)
+    }
+
+    /// Runs `sql` and reads its answer to the end. A failure leaves the connection in the pool's
+    /// hands; the caller says whether to `discard` it.
+    pub(crate) async fn exec(&mut self, sql: &str) -> Result<(), tiberius::error::Error> {
+        self.client().simple_query(sql).await?.into_results().await?;
+        Ok(())
+    }
+
+    /// `sql` with `@P1…` bound to `params`, run for its effect.
+    pub(crate) async fn execute(
+        &mut self,
+        sql: &str,
+        params: &[&dyn ToSql],
+    ) -> Result<(), tiberius::error::Error> {
+        self.client().execute(sql, params).await?;
+        Ok(())
+    }
+
+    /// `XACT_STATE()`: 1 an open transaction that can commit, -1 one that can only roll back, 0
+    /// none. None when it couldn't be read.
+    pub(crate) async fn xact_state(&mut self) -> Option<i16> {
+        let stream = self.client().simple_query("SELECT XACT_STATE()").await.ok()?;
+        stream.into_row().await.ok()??.get::<i16, _>(0)
     }
 
     /// The user's SQL is about to run on it, so it may end up in another database.

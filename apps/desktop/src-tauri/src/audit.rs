@@ -88,6 +88,8 @@ pub enum EventKind {
     NativeInstallRun,
     /// The user trusted an SSH server's host key; the target holds its fingerprint.
     SshHostTrusted,
+    /// Rows from a CSV file were written to a table (or, as a check, written and rolled back).
+    TableImported,
 }
 
 impl EventKind {
@@ -108,6 +110,7 @@ impl EventKind {
             Self::LocalDataDeleted => "local_data_deleted",
             Self::SampleDataLoaded => "sample_data_loaded",
             Self::NativeInstallRun => "native_install_run",
+            Self::TableImported => "table_imported",
             Self::SshHostTrusted => "ssh_host_trusted",
         }
     }

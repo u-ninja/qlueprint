@@ -78,6 +78,25 @@ export const commands = {
 	 */
 	exportQuery: (runId: string, request: ExportRequest_Deserialize) => __TAURI_INVOKE<ExportDone>("export_query", { runId, request }),
 	/**
+	 *  Looks at the file and the table: guesses the encoding, separator, quote and header, reads the
+	 *  first rows as they would be sent, and proposes a column mapping. `hint` overrides a guess.
+	 *  Reads nothing but the start of the file.
+	 */
+	importInspect: (request: ImportInspectRequest_Deserialize) => __TAURI_INVOKE<ImportInspection_Serialize>("import_inspect", { request }),
+	/**
+	 *  Reads the first rows of the file as they would be sent and lists what is wrong with them.
+	 *  Local only: the database isn't asked. A value flagged here is certainly wrong; many that the
+	 *  database would refuse pass (see `import_run` with `dryRun` for those).
+	 */
+	importCheck: (request: ImportRequest_Deserialize) => __TAURI_INVOKE<ImportChecked_Serialize>("import_check", { request }),
+	/**
+	 *  Imports the whole file into the table: all of it, or none. With `dry_run` it writes the first
+	 *  10,000 rows and rolls them back, so the database itself judges them. `cancel_query(run_id)`
+	 *  stops it, and nothing is written; once the commit has started, Stop is too late. Progress
+	 *  comes as `ImportProgress` events. An error names the file line and column.
+	 */
+	importRun: (runId: string, request: ImportRequest_Deserialize, dryRun: boolean) => __TAURI_INVOKE<ImportDone>("import_run", { runId, request, dryRun }),
+	/**
 	 *  Explains one statement. Plain Explain never runs it; `analyze` runs it for real timings and
 	 *  row counts, so it's refused for anything but a single read (and on SQLite, which has no
 	 *  EXPLAIN ANALYZE). The SQL sent, EXPLAIN (SQL Server: SET SHOWPLAN_XML) included, is audited as
@@ -163,6 +182,7 @@ export const commands = {
 /** Events */
 export const events = {
 	exportProgress: makeEvent<ExportProgress, ExportProgress>("export-progress"),
+	importProgress: makeEvent<ImportProgress, ImportProgress>("import-progress"),
 	localProgress: makeEvent<LocalProgress_Serialize, LocalProgress_Deserialize>("local-progress"),
 };
 
@@ -345,6 +365,12 @@ export type DetailColumn_Deserialize = {
 	referenceName?: string | null,
 	/**  The allowed values of an enum column (MySQL `enum(...)`, a Postgres enum type), in order */
 	enumValues?: string[] | null,
+	/**
+	 *  "identity" for a column the database numbers itself, "computed" for one it calculates or
+	 *  stamps (generated, rowversion): CSV import leaves both unmapped. None when it isn't
+	 *  either, and also when the database wouldn't say
+	 */
+	generated?: string | null,
 };
 
 export type DetailColumn_Serialize = {
@@ -363,6 +389,12 @@ export type DetailColumn_Serialize = {
 	referenceName: string | null,
 	/**  The allowed values of an enum column (MySQL `enum(...)`, a Postgres enum type), in order */
 	enumValues: string[] | null,
+	/**
+	 *  "identity" for a column the database numbers itself, "computed" for one it calculates or
+	 *  stamps (generated, rowversion): CSV import leaves both unmapped. None when it isn't
+	 *  either, and also when the database wouldn't say
+	 */
+	generated: string | null,
 };
 
 /**
@@ -579,7 +611,9 @@ export type EventKind = "connection_saved" | "connection_opened" | "connection_f
 /**  The OS package manager ran an install the user approved. */
 "native_install_run" | 
 /**  The user trusted an SSH server's host key; the target holds its fingerprint. */
-"ssh_host_trusted";
+"ssh_host_trusted" | 
+/**  Rows from a CSV file were written to a table (or, as a check, written and rolled back). */
+"table_imported";
 
 export type ExportDone = {
 	rows: number,
@@ -630,6 +664,214 @@ export type HostKeyInfo = {
 	algorithm: string,
 	/**  `SHA256:` and the base64 digest, as `ssh-keygen -l` prints it. */
 	fingerprint: string,
+};
+
+export type ImportChecked = ImportChecked_Serialize | ImportChecked_Deserialize;
+
+export type ImportChecked_Deserialize = {
+	rows: number,
+	problems: ImportProblem_Deserialize[],
+	problemsTotal: number,
+	blockingTotal: number,
+};
+
+export type ImportChecked_Serialize = {
+	rows: number,
+	problems: ImportProblem_Serialize[],
+	problemsTotal: number,
+	blockingTotal: number,
+};
+
+export type ImportColumn = ImportColumn_Serialize | ImportColumn_Deserialize;
+
+export type ImportColumn_Deserialize = {
+	name: string,
+	typeName: string,
+	nullable: boolean,
+	hasDefault: boolean,
+	/**  "identity" or "computed": filled in by the database, never imported into */
+	generated?: string | null,
+};
+
+export type ImportColumn_Serialize = {
+	name: string,
+	typeName: string,
+	nullable: boolean,
+	hasDefault: boolean,
+	/**  "identity" or "computed": filled in by the database, never imported into */
+	generated: string | null,
+};
+
+export type ImportDone = {
+	/**  Rows written; for a check, rows written and then rolled back */
+	rows: number,
+	elapsedMs: number,
+	dryRun: boolean,
+};
+
+/**  How the file is split into cells. */
+export type ImportFormat = {
+	/**  One ASCII character; a tab is "\t" itself */
+	delimiter: string,
+	/**  One ASCII character */
+	quote: string,
+	/**  A backslash before a quote inside quotes stands for the quote */
+	backslashEscape: boolean,
+	/**  A WHATWG label: "utf-8", "utf-16le", "windows-1252", ... */
+	encoding: string,
+	/**  The first row names the columns and isn't imported */
+	header: boolean,
+	null: NullRule,
+};
+
+/**  What the user changed from the guess; anything left out is guessed again. */
+export type ImportHint = ImportHint_Serialize | ImportHint_Deserialize;
+
+/**  What the user changed from the guess; anything left out is guessed again. */
+export type ImportHint_Deserialize = {
+	delimiter?: string | null,
+	quote?: string | null,
+	backslashEscape?: boolean | null,
+	encoding?: string | null,
+	header?: boolean | null,
+	null?: NullRule | null,
+};
+
+/**  What the user changed from the guess; anything left out is guessed again. */
+export type ImportHint_Serialize = {
+	delimiter: string | null,
+	quote: string | null,
+	backslashEscape: boolean | null,
+	encoding: string | null,
+	header: boolean | null,
+	null: NullRule | null,
+};
+
+export type ImportInspectRequest = ImportInspectRequest_Serialize | ImportInspectRequest_Deserialize;
+
+export type ImportInspectRequest_Deserialize = {
+	target: ImportTarget_Deserialize,
+	/**  Picked in the Open dialog */
+	path: string,
+	hint: ImportHint_Deserialize,
+};
+
+export type ImportInspectRequest_Serialize = {
+	target: ImportTarget_Serialize,
+	/**  Picked in the Open dialog */
+	path: string,
+	hint: ImportHint_Serialize,
+};
+
+export type ImportInspection = ImportInspection_Serialize | ImportInspection_Deserialize;
+
+export type ImportInspection_Deserialize = {
+	fileName: string,
+	fileBytes: number,
+	/**  What was guessed, or what the hint asked for */
+	format: ImportFormat,
+	/**  False when the encoding is a guess (no byte order mark, and not valid UTF-8) */
+	encodingCertain: boolean,
+	/**  The file's column names: its first row, or "Column 1", ... */
+	fileColumns: string[],
+	firstRows: ImportRow[],
+	/**  Rows of the preview with a different number of cells than the first */
+	raggedRows: number,
+	columns: ImportColumn_Deserialize[],
+	/**  A guess per file column */
+	mapping: (string | null)[],
+};
+
+export type ImportInspection_Serialize = {
+	fileName: string,
+	fileBytes: number,
+	/**  What was guessed, or what the hint asked for */
+	format: ImportFormat,
+	/**  False when the encoding is a guess (no byte order mark, and not valid UTF-8) */
+	encodingCertain: boolean,
+	/**  The file's column names: its first row, or "Column 1", ... */
+	fileColumns: string[],
+	firstRows: ImportRow[],
+	/**  Rows of the preview with a different number of cells than the first */
+	raggedRows: number,
+	columns: ImportColumn_Serialize[],
+	/**  A guess per file column */
+	mapping: (string | null)[],
+};
+
+export type ImportProblem = ImportProblem_Serialize | ImportProblem_Deserialize;
+
+export type ImportProblem_Deserialize = {
+	line: number,
+	column?: string | null,
+	message: string,
+	/**  Stops the import; a warning only says the database may refuse the value */
+	blocking: boolean,
+};
+
+export type ImportProblem_Serialize = {
+	line: number,
+	column: string | null,
+	message: string,
+	/**  Stops the import; a warning only says the database may refuse the value */
+	blocking: boolean,
+};
+
+/**  How far the import `run_id` has got. */
+export type ImportProgress = {
+	runId: string,
+	rows: number,
+	/**  Bytes of the file read so far */
+	bytes: number,
+};
+
+export type ImportRequest = ImportRequest_Serialize | ImportRequest_Deserialize;
+
+export type ImportRequest_Deserialize = {
+	target: ImportTarget_Deserialize,
+	path: string,
+	format: ImportFormat,
+	/**  One entry per file column: the table column it goes to, or None to skip it */
+	mapping: (string | null)[],
+};
+
+export type ImportRequest_Serialize = {
+	target: ImportTarget_Serialize,
+	path: string,
+	format: ImportFormat,
+	/**  One entry per file column: the table column it goes to, or None to skip it */
+	mapping: (string | null)[],
+};
+
+export type ImportRow = {
+	line: number,
+	/**  As they would be sent: None is NULL. A cell over 1,024 characters is cut to that */
+	cells: (string | null)[],
+	/**  Some cell was cut */
+	truncated: boolean,
+};
+
+/**  The table to import into. */
+export type ImportTarget = ImportTarget_Serialize | ImportTarget_Deserialize;
+
+/**  The table to import into. */
+export type ImportTarget_Deserialize = {
+	/**  Connection */
+	id: string,
+	database?: string | null,
+	/**  MySQL: the database; SQLite: "main" */
+	schema: string,
+	table: string,
+};
+
+/**  The table to import into. */
+export type ImportTarget_Serialize = {
+	/**  Connection */
+	id: string,
+	database: string | null,
+	/**  MySQL: the database; SQLite: "main" */
+	schema: string,
+	table: string,
 };
 
 export type IncomingRef = {
@@ -1062,6 +1304,21 @@ export type NativePlan_Serialize = {
 	consentToken: string,
 	/**  What to run to uninstall it later (QluePrint doesn't uninstall). */
 	uninstall: string | null,
+};
+
+export type NullKind = 
+/**  An empty cell is NULL; a quoted `""` is an empty string */
+"empty" | 
+/**  The word NULL (any case), unquoted */
+"word" | 
+/**  The text in `text`, unquoted */
+"custom" | 
+/**  No cell is NULL */
+"never";
+
+export type NullRule = {
+	kind: NullKind,
+	text: string,
 };
 
 export type Os = "windows" | "macos" | "linux";

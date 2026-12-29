@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use super::*;
 
@@ -135,7 +136,7 @@ fn words_inside_quotes_are_not_statements() {
 fn quotes_values_per_engine() {
     let value = |dialect: Dialect, v, kind| {
         let mut out = String::new();
-        dialect.value(&mut out, Some(v), kind);
+        sql_value(dialect, &mut out, Some(v), kind);
         out
     };
     assert_eq!(value(Dialect::Mysql, "a\\'", ColumnKind::Text), "'a\\\\'''");

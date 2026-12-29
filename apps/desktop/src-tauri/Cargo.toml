@@ -60,6 +60,8 @@ sqlx-mysql = "0.9.0"
 ring = "0.17"
 # Installed font names for Settings (MIT, no network); reads the system and per-user folders
 fontdb = "0.24"
+# CSV import (docs/plans/csv-import.md §1): decodes UTF-16 and legacy code pages, one strict chunk at a time
+encoding_rs = "0.8"
 
 # tiberius 0.13.0 plus the TDS federated-authentication (ADAL/MSAL) workflow, so an Entra sign-in
 # can ask the server which tenant it trusts. See vendor/tiberius/QLUEPRINT_PATCH.md
@@ -68,6 +70,11 @@ fontdb = "0.24"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+
+[dev-dependencies]
+# The CSV import parser is checked against the `csv` crate on random files
+csv = "1"
+proptest = "1"
 
 [patch.crates-io]
 tiberius = { path = "vendor/tiberius" }

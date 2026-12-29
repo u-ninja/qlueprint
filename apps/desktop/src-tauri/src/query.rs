@@ -1,7 +1,7 @@
 //! Run the SQL a user typed and return a bounded, display-ready result.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::{Stream, TryStreamExt};
 use serde::Serialize;
@@ -255,6 +255,26 @@ pub(crate) async fn run_audited(
 /// Milliseconds since `started`, for a result's and an audit entry's timing.
 pub(crate) fn elapsed_ms(started: Instant) -> u32 {
     started.elapsed().as_millis().try_into().unwrap_or(u32::MAX)
+}
+
+/// Progress reports are at most this far apart.
+pub(crate) const PROGRESS_EVERY: Duration = Duration::from_millis(200);
+
+/// Lets a progress report through once `PROGRESS_EVERY` has passed since the last one.
+pub(crate) struct Throttle(Instant);
+
+impl Throttle {
+    pub(crate) fn new() -> Self {
+        Self(Instant::now())
+    }
+
+    pub(crate) fn due(&mut self) -> bool {
+        let due = self.0.elapsed() >= PROGRESS_EVERY;
+        if due {
+            self.0 = Instant::now();
+        }
+        due
+    }
 }
 
 /// A database name from the UI, where "" means the connection's own.
@@ -634,18 +654,13 @@ async fn mssql_transaction(
 ) -> Result<(), CommandError> {
     use crate::mssql::{execute_counted, query_failed};
     let mut conn = pool.get().await?;
-    let client = conn.client();
-    client
-        .simple_query("BEGIN TRANSACTION")
-        .await
-        .map_err(query_failed)?
-        .into_results()
-        .await
-        .map_err(query_failed)?;
+    conn.exec("BEGIN TRANSACTION").await.map_err(query_failed)?;
     let mut result = Ok(());
     for sql in statements {
         let started = Instant::now();
-        let outcome = execute_counted(client, sql).await.map_err(query_failed);
+        let outcome = execute_counted(conn.client(), sql)
+            .await
+            .map_err(query_failed);
         ran.push(Ran::new(sql, &outcome, started));
         result = outcome.and_then(|rows| one_row(sql, rows));
         if result.is_err() {
@@ -658,7 +673,7 @@ async fn mssql_transaction(
     } else {
         "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION"
     };
-    let ended = async { client.simple_query(end).await?.into_results().await }.await;
+    let ended = conn.exec(end).await;
     if ended.is_err() {
         conn.discard();
     }

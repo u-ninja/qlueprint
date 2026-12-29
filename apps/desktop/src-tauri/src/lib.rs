@@ -22,6 +22,7 @@ mod db;
 mod entra;
 mod export;
 mod fonts;
+mod import;
 mod inspect;
 mod local;
 mod mssql;
@@ -48,6 +49,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             query::apply_edits,
             cancel::cancel_query,
             export::export_query,
+            import::import_inspect,
+            import::import_check,
+            import::import_run,
             plan::explain_query,
             entra::entra_sign_in,
             entra::entra_cancel_sign_in,
@@ -84,7 +88,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         // Provisioning progress for "Create local database"
         .events(collect_events![
             local::LocalProgress,
-            export::ExportProgress
+            export::ExportProgress,
+            import::ImportProgress
         ])
         // Rejects with CommandError, so callers keep using try/catch.
         .error_handling(ErrorHandlingMode::Throw)

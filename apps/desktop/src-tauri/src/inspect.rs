@@ -10,7 +10,9 @@ use tauri::State;
 use std::time::Instant;
 
 use crate::audit::{Audit, EventKind};
-use crate::db::{CommandError, Connections, ErrorCode, Pool, mssql_type, query_failed, require};
+use crate::db::{
+    CommandError, Connections, Dialect, ErrorCode, Pool, mssql_type, query_failed, require,
+};
 use crate::mssql;
 use crate::query::{audit_base, elapsed_ms, non_empty, run_details};
 use crate::saved::Saved;
@@ -18,9 +20,9 @@ use crate::saved::Saved;
 #[derive(Serialize, Type, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TableDetails {
-    columns: Vec<DetailColumn>,
+    pub(crate) columns: Vec<DetailColumn>,
     indexes: Vec<IndexInfo>,
-    view: bool,
+    pub(crate) view: bool,
     /// The planner's estimate (Postgres reltuples, MySQL TABLE_ROWS), not a count
     #[specta(type = Option<specta_typescript::Number>)]
     estimated_rows: Option<i64>,
@@ -33,7 +35,7 @@ pub struct TableDetails {
     referenced_by: Vec<IncomingRef>,
     /// Whether this login may add, change and remove rows. True when the database can't say, so
     /// the UI never hides what the database would allow; the database still checks on save
-    can_insert: bool,
+    pub(crate) can_insert: bool,
     can_update: bool,
     can_delete: bool,
 }
@@ -41,10 +43,10 @@ pub struct TableDetails {
 #[derive(Serialize, Type, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DetailColumn {
-    name: String,
-    type_name: String,
-    nullable: bool,
-    default: Option<String>,
+    pub(crate) name: String,
+    pub(crate) type_name: String,
+    pub(crate) nullable: bool,
+    pub(crate) default: Option<String>,
     /// "PK", "FK" or "UQ": the strongest key the column is part of
     key: Option<String>,
     /// For a foreign key, the table it points at, its schema ("main" on SQLite) and the column
@@ -56,6 +58,10 @@ pub struct DetailColumn {
     reference_name: Option<String>,
     /// The allowed values of an enum column (MySQL `enum(...)`, a Postgres enum type), in order
     enum_values: Option<Vec<String>>,
+    /// "identity" for a column the database numbers itself, "computed" for one it calculates or
+    /// stamps (generated, rowversion): CSV import leaves both unmapped. None when it isn't
+    /// either, and also when the database wouldn't say
+    pub(crate) generated: Option<String>,
 }
 
 #[derive(Serialize, Type, Debug, PartialEq)]
@@ -88,6 +94,8 @@ type ColumnRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    // "identity" or "computed", or NULL
+    Option<String>,
 );
 type IncomingRow = (String, String, String, String);
 /// rows estimate, size, is a view, view definition, may insert, update, delete
@@ -115,12 +123,14 @@ fn column(
         references,
         references_column,
         reference_name,
+        generated,
     ): ColumnRow,
 ) -> DetailColumn {
     // A foreign key column that isn't also part of the primary key or a unique one
     let key = key.or_else(|| references.as_ref().map(|_| "FK".to_owned()));
     DetailColumn {
         enum_values: mysql_enum(&type_name),
+        generated,
         name,
         type_name,
         nullable: nullable != 0,
@@ -185,7 +195,10 @@ const PG_COLUMNS: &str = r"
            (SELECT CASE con.contype WHEN 'p' THEN 'PK' WHEN 'u' THEN 'UQ' END FROM pg_constraint con
              WHERE con.conrelid = c.oid AND a.attnum = ANY(con.conkey) AND con.contype IN ('p', 'u')
              ORDER BY con.contype = 'p' DESC LIMIT 1),
-           f.nspname, f.relname, f.attname, f.conname
+           f.nspname, f.relname, f.attname, f.conname,
+           -- Through to_jsonb: attgenerated is new in PostgreSQL 12, and a missing key reads NULL
+           CASE WHEN COALESCE(to_jsonb(a) ->> 'attidentity', '') <> '' THEN 'identity'
+                WHEN COALESCE(to_jsonb(a) ->> 'attgenerated', '') <> '' THEN 'computed' END
     FROM pg_attribute a
     JOIN pg_class c ON c.oid = a.attrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -252,7 +265,8 @@ const PG_TABLE: &str = r"
 const MYSQL_COLUMNS: &str = r"
     SELECT c.COLUMN_NAME, c.COLUMN_TYPE, CAST(c.IS_NULLABLE = 'YES' AS SIGNED), c.COLUMN_DEFAULT,
            CASE c.COLUMN_KEY WHEN 'PRI' THEN 'PK' WHEN 'UNI' THEN 'UQ' END,
-           k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, k.CONSTRAINT_NAME
+           k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, k.CONSTRAINT_NAME,
+           CASE WHEN c.EXTRA LIKE '%auto_increment%' THEN 'identity' WHEN c.EXTRA LIKE '%GENERATED%' THEN 'computed' END
     FROM information_schema.COLUMNS c
     LEFT JOIN information_schema.KEY_COLUMN_USAGE k
       ON k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME
@@ -308,10 +322,13 @@ const SQLITE_COLUMNS: &str = r#"
            -- No "to" column means the target's primary key, usable only when it's a single column
            coalesce(f."to", (SELECT CASE WHEN count(*) = 1 THEN max(t.name) END
                              FROM pragma_table_info(f."table") t WHERE t.pk > 0)),
-           CAST(NULL AS TEXT)
-    FROM pragma_table_info(?1) p
+           CAST(NULL AS TEXT),
+           -- xinfo also lists generated columns (hidden 2 virtual, 3 stored); 1 is a virtual table's own
+           CASE WHEN p.hidden IN (2, 3) THEN 'computed' END
+    FROM pragma_table_xinfo(?1) p
     LEFT JOIN pragma_foreign_key_list(?1) f
       ON f."from" = p.name AND f.id = (SELECT min(g.id) FROM pragma_foreign_key_list(?1) g WHERE g."from" = p.name)
+    WHERE p.hidden IN (0, 2, 3)
     ORDER BY p.cid"#;
 
 // Single-column foreign keys only; a key with no "to" points at this table's (single) primary key
@@ -346,7 +363,10 @@ const MSSQL_DETAILS: &str = concat!(
              JOIN sys.index_columns ic ON ic.object_id = k.parent_object_id AND ic.index_id = k.unique_index_id
              WHERE k.parent_object_id = @id AND ic.column_id = c.column_id
              ORDER BY CASE k.type WHEN 'PK' THEN 0 ELSE 1 END),
-           f.ref_schema, f.ref_table, f.ref_column, f.fk_name
+           f.ref_schema, f.ref_table, f.ref_column, f.fk_name,
+           -- A rowversion (timestamp) is stamped by the server and can't be written either
+           CASE WHEN c.is_identity = 1 THEN 'identity'
+                WHEN c.is_computed = 1 OR TYPE_NAME(c.system_type_id) = 'timestamp' THEN 'computed' END
     FROM sys.columns c
     OUTER APPLY (SELECT TOP (1) SCHEMA_NAME(rt.schema_id) AS ref_schema, rt.name AS ref_table, rc.name AS ref_column, fk.name AS fk_name
                  FROM sys.foreign_key_columns fkc
@@ -465,7 +485,17 @@ pub async fn table_details(
 ) -> Result<TableDetails, CommandError> {
     require(&table, "Table")?;
     let open = connections.get(&id)?;
-    match open.pool_for(database.as_deref()).await? {
+    details(open.pool_for(database.as_deref()).await?, &schema, &table).await
+}
+
+/// `table_details` on a pool already chosen.
+pub(crate) async fn details(
+    pool: Pool,
+    schema: &str,
+    table: &str,
+) -> Result<TableDetails, CommandError> {
+    let (schema, table) = (schema.to_owned(), table.to_owned());
+    match pool {
         Pool::Postgres(pool) => {
             // Independent catalog reads: each takes its own pool connection, so they run at once
             let (
@@ -617,6 +647,7 @@ pub async fn table_details(
                             r[6].take(),
                             r[7].take(),
                             r[8].take(),
+                            r[9].take(),
                         ))
                     })
                     .collect(),
@@ -720,15 +751,6 @@ fn mysql_enum(type_name: &str) -> Option<Vec<String>> {
     }
 }
 
-/// How each engine casts to text and numbers its parameters
-#[derive(Clone, Copy)]
-enum Dialect {
-    Postgres,
-    Mysql,
-    Mssql,
-    Sqlite,
-}
-
 /// Rows of `schema.table` for a foreign key picker: the key and an optional label, both as text.
 /// The label is the `labels` columns joined with " · " (none: no label), so a row can read as
 /// `confirmation number · customer`. With `searching`, the search (bound first, never spliced)
@@ -753,11 +775,7 @@ fn lookup_sql(
         (Dialect::Sqlite, true) => ("TEXT", "?1", "?2"),
         (Dialect::Sqlite, false) => ("TEXT", "", "?1"),
     };
-    let quote = |name: &str| match dialect {
-        Dialect::Mysql => quote_ident(name, '`'),
-        Dialect::Mssql => mssql::quote(name),
-        Dialect::Postgres | Dialect::Sqlite => quote_ident(name, '"'),
-    };
+    let quote = |name: &str| dialect.name(name);
     // SQL Server has TOP for LIMIT, and no boolean expressions to sort by
     let mssql = matches!(dialect, Dialect::Mssql);
     let (top, limit) = if mssql {

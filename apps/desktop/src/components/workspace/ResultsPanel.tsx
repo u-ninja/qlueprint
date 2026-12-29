@@ -30,6 +30,7 @@ import {
     type QueryTab,
     type TableTab,
 } from '@/stores/query';
+import { useImport } from '@/stores/import';
 import { useUi, type Inspected, type ResultsTab } from '@/stores/ui';
 import { useCopy } from '@/lib/use-copy';
 import { filterRows, type ColumnFilter } from '@/lib/column-filter';
@@ -672,6 +673,7 @@ export function TableResults({ tab: t }: { tab: TableTab }) {
     const toolbar = {
         fileName: t.table,
         whole,
+        onImport: () => useImport.getState().open({ id: t.connectionId, database: t.database, schema: t.schema, table: t.table }),
         refresh: { run: () => change({}), busy: t.runningSince !== null },
         limit: {
             value: t.limit,

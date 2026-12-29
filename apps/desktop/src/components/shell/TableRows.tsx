@@ -10,6 +10,7 @@ import { databaseOf } from '@/lib/engines';
 import { cn, count, formatBytes } from '@/lib/utils';
 import { useCopy } from '@/lib/use-copy';
 import { newQueryOn } from './ContainerMenu';
+import { useImport } from '@/stores/import';
 import { Highlight, later, chosen, row, RowMenu } from './tree';
 
 // How long a click waits to see if it's the start of a double-click (the usual system default is about this)
@@ -67,6 +68,11 @@ export function TableRow({ c, database, schema, table }: { c: Connection; databa
                     {!table.view && (
                         <>
                             <ContextMenuSeparator />
+                            <ContextMenuItem
+                                onSelect={later(() => useImport.getState().open({ id: c.id, database: db, schema, table: table.name }))}
+                            >
+                                Import CSV…
+                            </ContextMenuItem>
                             <ContextMenuItem
                                 onSelect={later(() => useSchemaEdit.getState().openEdit(target, { kind: 'renameTable', table: table.name }, true))}
                             >
