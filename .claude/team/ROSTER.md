@@ -6,7 +6,7 @@
 
 | Agent | Role | Model | Owns |
 | --- | --- | --- | --- |
-| `ullas` | Orchestrator (the main session's agent) | opus | Routing each request to the owning agents, briefs and hand-offs, parallel and sequenced flow, checking agents' results, and bringing decisions to the owner |
+| `ullas` | Orchestrator (the main session's agent): leads across technology, product, UI/UX and psychology | opus | Setting the bar for each request, routing it to the owning agents, briefs and hand-offs, parallel and sequenced flow, checking agents' results, and bringing decisions to the owner |
 | `ron` | Program Director & Delivery Lead | sonnet | Which delivery model each piece of work runs under, stage-gate approvals, cross-team sequencing and escalation; Two-week sprints, ceremonies, impediments and flow metrics; Work-breakdown structures, critical-path schedules and PERT estimates for gated work; Team capacity, code-review policy, hand-off quality and who should own what; Velocity, burn-down, cycle-time distributions and forecast ranges; The risk register, RAID log and release risk review |
 | `pia` | Product Owner & Analyst | sonnet | The backlog, user stories, acceptance criteria and priority against docs/product-spec.md; Requirements, use cases and the traceability matrix from spec section to test |
 | `kit` | Release Manager | sonnet | Version bumps, apps/desktop/CHANGELOG.md, the What's new copy and release readiness |
