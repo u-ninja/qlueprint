@@ -190,10 +190,28 @@ pub struct AuditEvent {
     /// Unix time in milliseconds (UTC).
     #[specta(type = specta_typescript::Number)]
     at: i64,
-    event: EventKind,
+    event: EventName,
     connection_id: Option<String>,
     details: Details,
     hash: String,
+}
+
+/// An entry's event as listed: a known kind, or the raw name of one this build doesn't know (a
+/// log written by a newer version), so the list still loads. Serialized as the plain string.
+#[derive(Debug, PartialEq, Serialize, Type)]
+#[serde(untagged)]
+pub enum EventName {
+    Known(EventKind),
+    Unknown(String),
+}
+
+impl From<String> for EventName {
+    fn from(name: String) -> Self {
+        match serde_json::from_value(Value::String(name.clone())) {
+            Ok(kind) => Self::Known(kind),
+            Err(_) => Self::Unknown(name),
+        }
+    }
 }
 
 /// Every field narrows the list; `null` means no filter.
@@ -493,7 +511,7 @@ impl Audit {
             events.push(AuditEvent {
                 id: row.get(0),
                 at: row.get(1),
-                event: serde_json::from_value(Value::String(event)).map_err(audit_failed)?,
+                event: event.into(),
                 connection_id: row.get(3),
                 details: serde_json::from_str(&details).map_err(audit_failed)?,
                 hash: row.get(5),
@@ -1018,6 +1036,75 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!((ids(&second), second.next_cursor), (vec![1], None));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Appends an entry named `event` the way a newer build would, chained onto the log.
+    async fn append_named(audit: &Audit, event: &str) {
+        let (id, prev): (i64, String) =
+            sqlx::query_as("SELECT id, hash FROM audit_events ORDER BY id DESC LIMIT 1")
+                .fetch_one(audit.pool().unwrap())
+                .await
+                .unwrap();
+        let details = serde_json::json!({ "label": "from a newer version" });
+        let hash = chain_hash(&prev, id + 1, 5, event, None, &details);
+        sqlx::query(
+            "INSERT INTO audit_events (id, at, event, connection_id, details, prev_hash, hash)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id + 1)
+        .bind(5_i64)
+        .bind(event)
+        .bind(None::<String>)
+        .bind(canonical(&details))
+        .bind(&prev)
+        .bind(&hash)
+        .execute(audit.pool().unwrap())
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_unknown_event_name_lists_verifies_and_exports() {
+        let (audit, dir) = seeded().await;
+        append_named(&audit, "schema_dropped_v2").await;
+        // A known entry after it still chains
+        audit
+            .record(EventKind::QueryRun, None, Details::default())
+            .await;
+
+        let page = audit.list(filter()).await.unwrap();
+        assert_eq!(page.events.len(), 5);
+        assert_eq!(
+            page.events[1].event,
+            EventName::Unknown("schema_dropped_v2".into())
+        );
+        assert_eq!(page.events[0].event, EventName::Known(EventKind::QueryRun));
+        // Both serialize as the plain event string
+        let json = serde_json::to_value(&page.events[1]).unwrap();
+        assert_eq!(json["event"], "schema_dropped_v2");
+        assert_eq!(
+            serde_json::to_value(&page.events[0]).unwrap()["event"],
+            "query_run"
+        );
+
+        let verified = audit.verify().await.unwrap();
+        assert_eq!(verified.entries, 5);
+        assert!(verified.intact);
+        assert!(
+            audit
+                .export(ExportFormat::Csv)
+                .await
+                .unwrap()
+                .contains("schema_dropped_v2")
+        );
+        assert!(
+            audit
+                .export(ExportFormat::Json)
+                .await
+                .unwrap()
+                .contains("schema_dropped_v2")
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

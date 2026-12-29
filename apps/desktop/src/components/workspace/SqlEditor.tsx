@@ -1,5 +1,5 @@
 import Editor, { type OnMount } from '@monaco-editor/react';
-import { fontFamily, monaco, THEME } from '@/lib/monaco';
+import { baseOptions, fontFamily, monaco, THEME } from '@/lib/monaco';
 import { registerSqlCompletion } from '@/lib/sql-complete';
 import { registerSqlDiagnostics } from '@/lib/sql-diagnostics';
 import { formatSql } from '@/lib/sql-format';
@@ -10,16 +10,10 @@ import { saveSqlFile } from '@/stores/sql-files';
 import { isMac, runShortcut } from '@/lib/utils';
 
 const options: monaco.editor.IStandaloneEditorConstructionOptions = {
-    fontSize: 13,
-    lineHeight: 20,
-    minimap: { enabled: false },
-    scrollBeyondLastLine: false,
+    ...baseOptions,
     renderLineHighlight: 'all',
     padding: { top: 12 },
     tabSize: 2,
-    scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
-    automaticLayout: true,
-    fixedOverflowWidgets: true,
     placeholder: `Write a query. ${runShortcut} runs it, or just the selected part.`,
 };
 

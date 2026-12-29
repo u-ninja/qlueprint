@@ -28,6 +28,9 @@ export const eventLabel: Record<EventKind, string> = {
     ssh_host_trusted: 'SSH server trusted',
 };
 
+/** An event's name for people; one this build doesn't know (written by a newer version) shows its raw name */
+export const eventName = (event: string) => eventLabel[event as EventKind] ?? event;
+
 /** An entry failed when it carries an error: a failed connect or query */
 export const failed = (event: AuditEvent) => event.details.error !== undefined;
 

@@ -14,8 +14,10 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 
 </div>
 
+<!-- TODO(real screenshot): replace screenshot-query.png with the Quiet look: SQL editor, a result grid, the Stop button while a query runs. -->
 ![Writing and running SQL in QluePrint](docs/assets/screenshot-query.png)
 
+<!-- TODO(real screenshot): replace screenshot-table-edits.png with the Quiet look and the Changes panel with View SQL open. -->
 ![Editing a table: a changed cell, a row staged for deletion, a new row, and the Changes panel](docs/assets/screenshot-table-edits.png)
 
 <sub>Screenshots use a demo database with made-up data.</sub>
@@ -27,6 +29,7 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 - PostgreSQL, MySQL, MariaDB, SQL Server and SQLite.
 - Azure SQL and Microsoft Fabric warehouses with Microsoft Entra sign-in (MFA, Azure CLI, managed identity), including guest accounts in another tenant.
 - Passwords and sign-ins live in your system’s credential store (Keychain, Credential Manager, Secret Service), never in plain files.
+- **SSH tunnels**: reach a database through an SSH server, signing in with a password, a key file or your SSH agent. The first time you connect to a host, QluePrint shows its key to check and trust.
 - **Workspaces**: keep each client’s connections and query tabs apart, and switch between them from the top bar.
 
 **Explorer**
@@ -43,6 +46,8 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 - Several query tabs, each with its own connection and database.
 - Open and save `.sql` files from the File menu or the welcome screen.
 - Explain and Explain Analyze with a readable plan.
+- **Stop** a running query from the toolbar.
+- **JSON editor** for JSON values and documents.
 
 **Query history**
 
@@ -55,12 +60,14 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 - A fast, virtualized grid: sort, filter and find, with sorting done by the database when a result is cut off.
 - Edit cells in table tabs and in single-table query results, and add, duplicate or delete rows. Changes are staged, undoable and saved in one transaction. Actions your login isn’t granted are hidden.
 - Follow foreign keys to related rows; copy rows as CSV, JSON or INSERT statements.
+- **Export a whole table** as CSV, JSON or INSERT statements, not just the rows on screen.
+- **Import a CSV** into an existing table. It goes in as one transaction: all or nothing.
 - **Date editor** with a time zone picker for timestamp-with-time-zone columns; the value is saved in the column’s zone.
 
 **Table structure**
 
 - Edit a table’s structure from the explorer, the graph, the table inspector or a table’s grid: add, rename and drop columns, add and drop indexes, link a column to another table, and create, rename, empty and drop tables.
-- Changes wait in the Changes panel as the exact SQL, and nothing runs until you apply them.
+- Changes wait in the Changes panel as the exact SQL, and nothing runs until you apply them. **View SQL** shows the statements before you save.
 
 **Local servers**
 
@@ -69,11 +76,11 @@ Connect to PostgreSQL, MySQL, MariaDB, SQL Server and SQLite, write and run SQL,
 **Trust**
 
 - A tamper-evident audit log of everything the app ran against your databases, kept on your machine.
-- Light and dark themes, full keyboard navigation and accessible contrast.
+- The **Quiet** look: calmer controls and forms, being applied across the app. Light and dark themes, full keyboard navigation and accessible contrast.
 - Start QluePrint at login, hidden in the tray.
 - Updates itself: when a new release is out, install it from the top bar. The update window shows what’s new in that version and the download progress, and a What’s new window opens after you update.
 
-Not built yet: MongoDB and Redis support, a saved query library and team collaboration. See the [product spec](docs/product-spec.md) for what’s planned.
+Not built yet: MongoDB and Redis support, a saved query library, backup and restore, a read-only mode for live databases, signed installers, an Intel Mac build and team collaboration. See the [product spec](docs/product-spec.md) for what’s planned.
 
 ## Install
 
@@ -87,9 +94,9 @@ Download the installer for your system from the [latest release](https://github.
 
 **First launch.** The builds aren’t notarized by Apple or signed for Windows yet, so the system asks once:
 
-- **macOS 15 or later:** open the app, close the warning, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/qlueprint.app`.
-- **macOS 14 and earlier:** right-click the app and choose **Open**.
-- **Windows:** on the SmartScreen prompt, click **More info → Run anyway**.
+- **macOS 15 or later:** open the app and close the warning. Then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/qlueprint.app`.
+- **macOS 14 and earlier:** right-click the app, choose **Open**, then click **Open** again.
+- **Windows:** on the SmartScreen prompt, click **More info**, then **Run anyway**.
 
 ## Build from source
 

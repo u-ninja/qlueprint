@@ -1,4 +1,4 @@
-import { useRef, useState, type ClipboardEvent, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ExpandIcon, HideIcon, PreviousIcon, ShowIcon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import {
@@ -43,7 +43,8 @@ import {
     type StringEngine,
 } from '@/lib/connection-string';
 import { useFieldChecks } from '@/lib/use-field-checks';
-import { Enter } from '@/lib/spring';
+import { cn } from 'cn';
+import { Enter, motion } from '@/lib/spring';
 import { EngineLogo } from './engine-logos';
 
 /** The form's values, as typed; `port` stays text until the request is built */
@@ -542,10 +543,17 @@ function SshGroup({
     checks: Checks;
 }) {
     const method = sshMethods.find((m) => m.id === values.sshAuth) ?? sshMethods[0];
+    const group = useRef<HTMLDivElement>(null);
+    // Turning the tunnel on, or opening a connection that has one, brings its settings into view
+    useEffect(() => {
+        if (!values.ssh) return;
+        group.current?.scrollIntoView({ block: 'nearest', behavior: motion() === 'off' ? 'auto' : 'smooth' });
+        // Choosing a key file adds rows, so the group is brought into view again
+    }, [values.ssh, values.sshAuth]);
     // A blank secret keeps the saved one only for the same sign-in method (Rust also needs the same server and user)
     const keeps = edit?.config.kind !== 'sqlite' && edit?.config.ssh?.auth === values.sshAuth;
     return (
-        <Group heading="SSH tunnel">
+        <Group ref={group} heading="SSH tunnel">
             <GroupRow wide id="connect-ssh" label="Connect through SSH" hint="For a database that only an SSH server can reach">
                 <Switch checked={values.ssh} onCheckedChange={(ssh) => change({ ssh })} />
             </GroupRow>
@@ -811,6 +819,7 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
     const [notice, setNotice] = useState('');
     const [test, setTest] = useState<Test>(null);
     const [pending, setPending] = useState(false);
+    const [scrolled, setScrolled] = useState(false);
     const server = engine.kind !== 'sqlite';
     const mssql = engine.kind === 'mssql';
     // A saved tunnel is part of the settings being edited: don't hide it under a closed Advanced
@@ -930,7 +939,14 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
 
             <form ref={form} noValidate className="flex min-h-0 flex-col gap-4" onSubmit={onSubmit}>
                 {/* Scrolls when long, so the footer stays in view; the padding keeps focus rings whole */}
-                <div className="-m-1 flex min-h-0 flex-col gap-3 overflow-y-auto p-1">
+                {/* Scrolled content fades out at the top edge instead of being cut flush under the header */}
+                <div
+                    onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+                    className={cn(
+                        '-m-1 flex min-h-0 flex-col gap-3 overflow-y-auto p-1',
+                        scrolled && '[mask-image:linear-gradient(to_bottom,transparent,black_12px)]',
+                    )}
+                >
                     <Group>
                         <Field
                             label="Name"

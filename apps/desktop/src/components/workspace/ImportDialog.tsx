@@ -16,7 +16,7 @@ import {
     estimateRows,
     importBlocker,
     isRequired,
-    keepIfSame,
+    nextMapping,
     doubledMessage,
     missingMessage,
     importable,
@@ -25,7 +25,6 @@ import {
     nullRule,
     nullRuleError,
     previewColumns,
-    validMapping,
     withMapping,
 } from '@/lib/csv-import';
 import { elapsedText, isStopped } from '@/lib/runs';
@@ -127,8 +126,10 @@ function ImportForm({
                 const next = await commands.importInspect({ target, path, hint });
                 if (stale) return;
                 const key = next.fileColumns.join('\0');
-                setMapping((prev) => keepIfSame(prev, validMapping(next.columns, key === columnsKey.current ? prev : next.mapping)));
+                // Decided now: the updater below runs later, when the key has already moved on
+                const sameFile = key === columnsKey.current;
                 columnsKey.current = key;
+                setMapping((prev) => nextMapping(next.columns, prev, next.mapping, sameFile));
                 setInspection(next);
                 setError(null);
             } catch (e) {
@@ -254,7 +255,7 @@ function ImportForm({
                 <DialogTitle className="pr-6 wrap-anywhere">Import a CSV file into {name}</DialogTitle>
                 <DialogDescription>All of the file goes in, or none of it. Nothing is written until you press Import.</DialogDescription>
             </DialogHeader>
-            <div className="-m-1 flex min-h-0 flex-col gap-4 overflow-y-auto p-1" aria-busy={inspecting || running}>
+            <div className="-m-1 flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-1" aria-busy={inspecting || running}>
                 <div className="flex min-w-0 items-center gap-3">
                     <Button variant="ghost" onClick={() => void choose()} disabled={running}>
                         {path ? 'Choose another file…' : 'Choose a file…'}
@@ -269,18 +270,6 @@ function ImportForm({
                     {inspecting && <Spinner />}
                 </div>
 
-                {error && !running && (
-                    <div role="alert" className="flex gap-2 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-xs">
-                        <ProblemIcon className="mt-0.5 size-3.5 flex-none text-danger" aria-hidden />
-                        <p className="min-w-0 text-foreground wrap-anywhere">{error}</p>
-                    </div>
-                )}
-                {notice && (
-                    <p role="status" className="text-xs text-fg3">
-                        {notice}
-                    </p>
-                )}
-
                 {inspection && format && (
                     <>
                         <Group heading="How the file is read">
@@ -294,7 +283,12 @@ function ImportForm({
                                 inspection.encodingCertain ? undefined : 'A guess. Change it if accented letters look wrong in the preview.',
                             )}
                             <GroupRow label="First row is a header" wide>
-                                <Switch checked={format.header} onCheckedChange={(header) => change({ header })} disabled={running} />
+                                <Switch
+                                    aria-label="First row is a header"
+                                    checked={format.header}
+                                    onCheckedChange={(header) => change({ header })}
+                                    disabled={running}
+                                />
                             </GroupRow>
                             {choice(
                                 'Treat as NULL',
@@ -464,11 +458,6 @@ function ImportForm({
                             </section>
                         )}
 
-                        {dry && (
-                            <p role="status" className="text-xs text-fg2">
-                                {dry}
-                            </p>
-                        )}
                         {big && (
                             <p role="note" className="rounded-md border border-border-soft bg-fill px-3 py-2 text-xs text-fg2">
                                 This is a large file, about {rows.toLocaleString()} rows. It goes in as one transaction: all or nothing, holding one
@@ -478,11 +467,6 @@ function ImportForm({
                         {(phase.kind === 'checking' || phase.kind === 'importing') && (
                             <Progress runId={phase.runId} checking={phase.kind === 'checking'} stopping={stopping} fileBytes={inspection.fileBytes} />
                         )}
-                        {phase.kind === 'done' && (
-                            <p role="status" className="text-sm font-medium">
-                                {phase.text}
-                            </p>
-                        )}
                         {phase.kind !== 'done' && blocker && !running && (
                             <p className="text-xs text-fg3" id={`${id}-blocker`}>
                                 {blocker}
@@ -491,7 +475,34 @@ function ImportForm({
                     </>
                 )}
             </div>
+            {/* Outside the scrolling body, so a failure can't sit out of view at any window height */}
+            {error && !running && (
+                <div
+                    role="alert"
+                    className="flex max-h-28 flex-none gap-2 overflow-auto rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-xs"
+                >
+                    <ProblemIcon className="mt-0.5 size-3.5 flex-none text-danger" aria-hidden />
+                    <p className="min-w-0 text-foreground wrap-anywhere">{error}</p>
+                </div>
+            )}
+            {notice && (
+                <p role="status" className="text-xs text-fg3">
+                    {notice}
+                </p>
+            )}
             <DialogFooter>
+                {/* Here, not in the scrolling body: the result is always in view next to the buttons */}
+                {(phase.kind === 'done' || dry) && (
+                    <p
+                        role="status"
+                        className={cn(
+                            'min-w-0 self-center text-xs wrap-anywhere sm:mr-auto',
+                            phase.kind === 'done' ? 'font-medium text-foreground' : 'text-fg2',
+                        )}
+                    >
+                        {phase.kind === 'done' ? phase.text : dry}
+                    </p>
+                )}
                 {phase.kind === 'done' ? (
                     <Button onClick={close}>Close</Button>
                 ) : running ? (

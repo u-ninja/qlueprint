@@ -14,6 +14,10 @@ import { useHostKeyPrompt } from '@/stores/ssh-trust';
 export function HostKeyDialog() {
     const question = useHostKeyPrompt((s) => s.question);
     const key = question?.key;
+    // `SHA256:` names the hash, the rest is what to compare
+    const colon = key?.fingerprint.indexOf(':') ?? -1;
+    const hash = key?.fingerprint.slice(0, colon);
+    const digest = key?.fingerprint.slice(colon + 1);
     return (
         <AlertDialog open={!!question} onOpenChange={(open) => !open && question?.answer(false)}>
             <AlertDialogContent>
@@ -32,9 +36,11 @@ export function HostKeyDialog() {
                         prints for the server’s key. Then QluePrint remembers it and warns if it ever changes.
                     </AlertDialogDescription>
                 </AlertDialogHeader>
-                <div translate="no" className="rounded-lg bg-fill px-3 py-2 text-xs">
-                    <div className="text-fg3">{key?.algorithm}</div>
-                    <div className="font-mono break-all select-text">{key?.fingerprint}</div>
+                <div translate="no" className="max-w-full min-w-0 rounded-lg bg-fill px-3 py-2 text-xs">
+                    <div className="text-fg3">
+                        {key?.algorithm} · {hash}
+                    </div>
+                    <div className="overflow-x-auto pb-0.5 font-mono text-[11px] whitespace-nowrap select-text">{digest}</div>
                 </div>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>

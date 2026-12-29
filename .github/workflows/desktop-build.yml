@@ -15,6 +15,20 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
+    # Separate from the build matrix so an advisory never blocks an installer; read it before publishing the draft
+    audit:
+        runs-on: ubuntu-22.04
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: apps/desktop/src-tauri -> target
+            - run: cargo install cargo-audit --locked
+            - name: cargo audit
+              working-directory: apps/desktop/src-tauri
+              run: cargo audit
+
     build:
         strategy:
             fail-fast: false
@@ -51,6 +65,13 @@ jobs:
                   node-version: 24
                   cache: pnpm
                   cache-dependency-path: apps/desktop/pnpm-lock.yaml
+            - name: Tag matches package.json
+              if: ${{ startsWith(github.ref, 'refs/tags/') }}
+              shell: bash
+              run: |
+                  # A wrong tag would ship installers and an updater entry with the wrong version
+                  [ "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json"; exit 1; }
+
             - uses: dtolnay/rust-toolchain@stable
             - uses: Swatinem/rust-cache@v2
               with:
@@ -91,7 +112,8 @@ jobs:
 
                       macOS: the app is not notarized yet. On first launch, open System Settings → Privacy & Security and click **Open Anyway** (macOS 15+), or right-click the app and choose **Open**.
                       Windows: SmartScreen may warn about an unknown publisher; click **More info → Run anyway**.
-                  releaseDraft: false
+                  # A draft: the owner reads it and publishes it by hand
+                  releaseDraft: true
 
             # The action does not retry release lookup failures, such as a transient GitHub API timeout.
             - name: Retry failed tag build and release

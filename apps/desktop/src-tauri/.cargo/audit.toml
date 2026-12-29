@@ -1,0 +1,10 @@
+# Advisories the owner accepted, each with a reason and a date to fix it by.
+# Remove an entry as soon as its fix lands; `cargo audit` then checks it again.
+[advisories]
+ignore = [
+    # libsqlite3-sys 0.37.0 (via sqlx-sqlite 0.9.0): a crafted .db file opened with a -wal file
+    # of a different page size can leak memory into results. The user has to open the pair.
+    # Fixed by sqlx 0.9.1, which needs our patched sqlx-postgres and sqlx-mysql moved to 0.9.1
+    # (finn, gwen). Accepted for 0.5.0 on 2026-12-29 (0.4.0 has the same version); fix in 0.5.1.
+    "RUSTSEC-2026-0459",
+]

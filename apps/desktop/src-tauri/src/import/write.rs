@@ -8,11 +8,11 @@
 
 use std::fmt::Write as _;
 
-use sqlx::pool::PoolConnection;
+use sqlx::AssertSqlSafe;
 use sqlx::mysql::{MySqlDatabaseError, MySqlPool};
+use sqlx::pool::PoolConnection;
 use sqlx::postgres::{PgDatabaseError, PgPool};
 use sqlx::sqlite::SqlitePool;
-use sqlx::AssertSqlSafe;
 
 use super::*;
 use crate::cancel::{self, release, supervise, unless_stopped};
@@ -102,7 +102,10 @@ async fn next(
 /// The name in a database message like `null value in column "qty"` or `for column 'qty' at row 1`.
 pub(super) fn column_in(message: &str) -> Option<String> {
     let rest = &message[message.find("column ")? + 7..];
-    let mark = rest.chars().next().filter(|c| matches!(c, '\'' | '"' | '`'))?;
+    let mark = rest
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '\'' | '"' | '`'))?;
     let inner = &rest[1..];
     Some(inner[..inner.find(mark)?].to_owned())
 }
@@ -111,7 +114,11 @@ pub(super) fn column_in(message: &str) -> Option<String> {
 pub(super) fn copy_context(context: &str) -> (Option<u64>, Option<String>) {
     let line = context
         .split_once("line ")
-        .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect::<String>())
+        .map(|(_, rest)| {
+            rest.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+        })
         .and_then(|digits| digits.parse().ok());
     let column = context
         .split_once(", column ")
@@ -152,7 +159,11 @@ impl Failure {
         }
         let column = column_in(&message);
         let mut failure = Self::new(
-            if line.is_some() { "database_rejected" } else { "failed" },
+            if line.is_some() {
+                "database_rejected"
+            } else {
+                "failed"
+            },
             ErrorCode::QueryFailed,
             message,
         );
@@ -168,7 +179,11 @@ impl Failure {
 
     fn tds(e: tiberius::error::Error, line: Option<u64>) -> Self {
         let lost = matches!(e, tiberius::error::Error::Io { .. });
-        Self::rejected(crate::mssql::query_failed(e).message().to_owned(), lost, line)
+        Self::rejected(
+            crate::mssql::query_failed(e).message().to_owned(),
+            lost,
+            line,
+        )
     }
 }
 
@@ -198,10 +213,7 @@ async fn failure_of(error: CommandError, mut out: Outcome, job: &Job) -> Failure
     if error.code() == ErrorCode::Cancelled {
         return Failure::stopped();
     }
-    let mut failure = out
-        .failure
-        .take()
-        .unwrap_or_else(|| error.into());
+    let mut failure = out.failure.take().unwrap_or_else(|| error.into());
     if let Some(n) = out.copy_line
         && let Some(line) = locate(job, n).await
     {
@@ -423,9 +435,7 @@ async fn postgres(
     token: &CancellationToken,
     progress: Progress<'_>,
 ) -> Result<u64, Failure> {
-    let (mut conn, kill) = cancel::postgres(pool, token)
-        .await
-        .map_err(Failure::from)?;
+    let (mut conn, kill) = cancel::postgres(pool, token).await.map_err(Failure::from)?;
     let mut rx = job.spawn(
         Limits {
             rows: 5_000,
@@ -466,14 +476,29 @@ async fn postgres(
         }
     };
     let settled = supervise(work, token, kill).await.settle();
-    finish(settled, conn, (job, token, progress), out, async |_| true, async |_| true).await
+    finish(
+        settled,
+        conn,
+        (job, token, progress),
+        out,
+        async |_| true,
+        async |_| true,
+    )
+    .await
 }
 
 // ---- MySQL and MariaDB ------------------------------------------------------------------------
 
 /// Storage engines that can't undo what they were given.
 const NOT_TRANSACTIONAL: [&str; 8] = [
-    "MYISAM", "MEMORY", "HEAP", "ARCHIVE", "CSV", "BLACKHOLE", "ARIA", "MRG_MYISAM",
+    "MYISAM",
+    "MEMORY",
+    "HEAP",
+    "ARCHIVE",
+    "CSV",
+    "BLACKHOLE",
+    "ARIA",
+    "MRG_MYISAM",
 ];
 
 async fn mysql(
@@ -505,7 +530,9 @@ async fn mysql(
         )
         .execute(&mut *conn)
         .await?;
-        sqlx::raw_sql("START TRANSACTION").execute(&mut *conn).await?;
+        sqlx::raw_sql("START TRANSACTION")
+            .execute(&mut *conn)
+            .await?;
         Ok::<_, sqlx::Error>((engine.and_then(|e| e.0), packet, mode))
     };
     let (engine, packet, mode) = match unless_stopped(token, prepare).await {
@@ -519,7 +546,9 @@ async fn mysql(
             return Err(e.into());
         }
     };
-    if let Some(engine) = engine.filter(|e| NOT_TRANSACTIONAL.contains(&e.to_ascii_uppercase().as_str())) {
+    if let Some(engine) =
+        engine.filter(|e| NOT_TRANSACTIONAL.contains(&e.to_ascii_uppercase().as_str()))
+    {
         release(conn, true);
         return Err(Failure::new(
             "not_transactional",
@@ -548,7 +577,15 @@ async fn mysql(
             .await
             .is_ok()
     };
-    finish(settled, conn, (job, token, progress), out, async |_| true, restore).await
+    finish(
+        settled,
+        conn,
+        (job, token, progress),
+        out,
+        async |_| true,
+        restore,
+    )
+    .await
 }
 
 // ---- SQLite -----------------------------------------------------------------------------------
@@ -559,9 +596,7 @@ async fn sqlite(
     token: &CancellationToken,
     progress: Progress<'_>,
 ) -> Result<u64, Failure> {
-    let (mut conn, kill) = cancel::sqlite(pool, token)
-        .await
-        .map_err(Failure::from)?;
+    let (mut conn, kill) = cancel::sqlite(pool, token).await.map_err(Failure::from)?;
     // Well under SQLite's limit of 32,766 values in a statement
     let rows = (30_000 / job.plan.cols.len()).clamp(1, 500);
     let inserts = Inserts::new(&job.plan, rows, false);
@@ -591,7 +626,15 @@ async fn sqlite(
         }
         Err(_) => false,
     };
-    finish(settled, conn, (job, token, progress), out, clear, async |_| true).await
+    finish(
+        settled,
+        conn,
+        (job, token, progress),
+        out,
+        clear,
+        async |_| true,
+    )
+    .await
 }
 
 // ---- SQL Server -------------------------------------------------------------------------------
@@ -642,12 +685,19 @@ async fn mssql(
                 out.failure = Some(Failure::tds(e, None));
                 return Err(halted());
             }
-            if let Err(e) = insert_mssql(&mut conn, &inserts.sql(batch.rows.len()), &batch.rows).await {
+            if let Err(e) =
+                insert_mssql(&mut conn, &inserts.sql(batch.rows.len()), &batch.rows).await
+            {
                 let mut failure = None;
                 // Some errors end the transaction anyway; then there is nothing to replay
-                if conn.xact_state().await == Some(1) && conn.exec("ROLLBACK TRANSACTION qp").await.is_ok() {
+                if conn.xact_state().await == Some(1)
+                    && conn.exec("ROLLBACK TRANSACTION qp").await.is_ok()
+                {
                     for (row, line) in batch.rows.iter().zip(&batch.lines) {
-                        if let Err(e) = insert_mssql(&mut conn, &inserts.sql(1), std::slice::from_ref(row)).await {
+                        if let Err(e) =
+                            insert_mssql(&mut conn, &inserts.sql(1), std::slice::from_ref(row))
+                                .await
+                        {
                             failure = Some(Failure::tds(e, Some(*line)));
                             break;
                         }

@@ -413,7 +413,11 @@ impl Pooled {
     /// Runs `sql` and reads its answer to the end. A failure leaves the connection in the pool's
     /// hands; the caller says whether to `discard` it.
     pub(crate) async fn exec(&mut self, sql: &str) -> Result<(), tiberius::error::Error> {
-        self.client().simple_query(sql).await?.into_results().await?;
+        self.client()
+            .simple_query(sql)
+            .await?
+            .into_results()
+            .await?;
         Ok(())
     }
 
@@ -430,7 +434,11 @@ impl Pooled {
     /// `XACT_STATE()`: 1 an open transaction that can commit, -1 one that can only roll back, 0
     /// none. None when it couldn't be read.
     pub(crate) async fn xact_state(&mut self) -> Option<i16> {
-        let stream = self.client().simple_query("SELECT XACT_STATE()").await.ok()?;
+        let stream = self
+            .client()
+            .simple_query("SELECT XACT_STATE()")
+            .await
+            .ok()?;
         stream.into_row().await.ok()??.get::<i16, _>(0)
     }
 

@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Button, iconButton } from '@/components/ui/button';
 import {
@@ -16,8 +16,11 @@ import {
 import { ExpandIcon, MoreIcon, SearchIcon, UndoIcon } from '@/lib/icons';
 import {
     clone,
+    convert,
     decode,
     encode,
+    inferred,
+    inferTypes,
     isContainer,
     isNumber,
     joinPath,
@@ -33,8 +36,10 @@ import {
     type JsonContainer,
     type JsonEntry,
     type JsonNode,
+    type Parsed,
 } from '@/lib/json-doc';
 import { cn, count, isMac, shortcutLabel } from '@/lib/utils';
+import type { TextHandle } from './JsonTextEditor';
 
 /** Edits not applied yet, kept by whoever opened the editor so leaving the cell doesn't lose them */
 export type JsonDraft = { base: string | null; doc: JsonNode | null; view: View; text: string; entered: string };
@@ -73,14 +78,22 @@ const TYPES = [
     ['list', 'List'],
 ] as const;
 
-// Past this, colouring every token costs more than it's worth
-const HIGHLIGHT_LIMIT = 100_000;
+/** How long typing in the text view pauses before the document is parsed and checked again */
+const TYPING_PAUSE = 250;
+// Past this many characters a document is big: it opens with every container closed (its rows would fill the panel many
+// times over), its text is edited in Monaco, which draws only the lines in view (a textarea lays out all of its text on
+// every key), and colouring every token costs more than it's worth
+const BIG = 100_000;
+const JsonTextEditor = lazy(() => import('./JsonTextEditor'));
+/** How deep containers are open at first: two levels, none for a big document */
+export const openDepthFor = (length: number) => (length > BIG ? 0 : 2);
+
 // Keys, strings, numbers, true/false/null and punctuation, in the order they appear
 const JSON_TOKEN = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],])/g;
 
 /** JSON coloured with the editor's syntax tokens, so it reads like the SQL above it */
 export function JsonView({ text }: { text: string }) {
-    if (text.length > HIGHLIGHT_LIMIT) return <>{text}</>;
+    if (text.length > BIG) return <>{text}</>;
     const parts: ReactNode[] = [];
     let last = 0;
     for (const m of text.matchAll(JSON_TOKEN)) {
@@ -109,7 +122,7 @@ export function JsonView({ text }: { text: string }) {
 }
 
 /** The visible rows of a document, top to bottom */
-function flatten(doc: JsonNode, isOpen: (id: number, depth: number) => boolean, hits: Hits | null, original: Map<number, JsonEntry>): Row[] {
+export function flatten(doc: JsonNode, isOpen: (id: number, depth: number) => boolean, hits: Hits | null, original: Map<number, JsonEntry>): Row[] {
     if (!isContainer(doc)) return [{ entry: { id: 0, key: '', value: doc }, depth: 0, index: 0, list: false, root: true }];
     const out: Row[] = [];
     const todo: Row[] = [];
@@ -160,7 +173,7 @@ function flatten(doc: JsonNode, isOpen: (id: number, depth: number) => boolean, 
 }
 
 /** Entries by id; the top level's come first and in order, so moves there can be told */
-function byId(doc: JsonNode | null) {
+export function byId(doc: JsonNode | null) {
     const map = new Map<number, JsonEntry>();
     if (!doc || !isContainer(doc)) return map;
     for (const e of doc.entries) map.set(e.id, e);
@@ -196,15 +209,16 @@ function freeKey(entries: JsonEntry[], wanted: string) {
     return encode(name);
 }
 
-/** The value as another type, keeping what carries over */
-function converted(node: JsonNode, type: JsonNode['type']): JsonNode {
-    const text = node.type === 'string' ? decode(node.raw) : node.type === 'number' ? node.raw : node.type === 'boolean' ? String(node.value) : '';
-    if (type === 'string') return { type, raw: encode(text) };
-    if (type === 'number') return { type, raw: isNumber(text.trim()) ? text.trim() : '0' };
-    if (type === 'boolean') return { type, value: text === 'true' };
-    if (type === 'null') return { type };
-    const entries = isContainer(node) ? node.entries.filter((e) => !e.removed) : [];
-    return { type, entries: entries.map((e, i) => ({ ...e, key: type === 'list' ? '' : e.key || encode(String(i)) })) };
+/** What stops Apply, said where it is: the text's parse when the text view is showing, else the fields */
+function problemOf(parsed: Parsed | null, source: string, doc: JsonNode | null, originalDuplicates: number) {
+    const next = parsed ? (parsed.ok ? parsed.root : null) : doc;
+    if (parsed && !parsed.ok) return source.trim() ? `Line ${parsed.line}: ${parsed.message}` : '';
+    if (!next) return '';
+    const found = problems(next);
+    if (found.badNumber) return 'Fix the number that is flagged';
+    // The database's own duplicates stay; new ones would be merged without a word by jsonb
+    if (found.duplicates > originalDuplicates) return 'Two fields share a name. Rename one';
+    return '';
 }
 
 const pathOf = (row: Row) => {
@@ -263,40 +277,73 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
     const [target, setTarget] = useState<number | 'tree' | null>(null);
 
     const rows = useMemo(() => {
-        const isOpen = (id: number, depth: number) => (open.all ?? depth < 2) !== open.flipped.has(id);
+        const isOpen = (id: number, depth: number) => (open.all ?? depth < openDepthFor(value?.length ?? 0)) !== open.flipped.has(id);
         return doc ? flatten(doc, isOpen, hits, originals) : [];
-    }, [doc, open, hits, originals]);
+    }, [doc, open, hits, originals, value]);
     const current = rows.find((r) => r.entry.id === active) ?? rows[0];
 
     const textView = view === 'text';
-    const typed = useMemo(() => (textView ? parseJson(text) : null), [textView, text]);
+    // Parsing and checking a big document costs far more than a keystroke may: they follow the typing a moment behind.
+    // Apply and the view switch read the text itself, so they are never behind
+    const [settled, setSettled] = useState(text);
+    // Big text is edited in Monaco, which holds the text itself: `textHandle` reads and replaces it, and `text` follows a
+    // pause behind. A paste past the limit hands the textarea's text over to it
+    const [bigText, setBigText] = useState(text.length > BIG);
+    const textHandle = useRef<TextHandle | null>(null);
+    useEffect(() => {
+        if (settled === text) return;
+        const timer = setTimeout(() => setSettled(text), TYPING_PAUSE);
+        return () => clearTimeout(timer);
+    }, [text, settled]);
+    /** Text put there by the editor itself (a view switch, Format): nothing to wait for */
+    const putText = (next: string) => {
+        setText(next);
+        setSettled(next);
+        // Monaco, once it is there, takes the new text as an edit, so undo still works
+        if (textHandle.current) textHandle.current.write(next);
+        else setBigText(next.length > BIG);
+    };
+    /** What is in the text view this instant */
+    const liveText = () => (textView && bigText ? (textHandle.current?.read() ?? text) : text);
+    /** The text view's text changed; Monaco's arrives after a pause, so there is nothing more to wait for */
+    const typedText = (next: string, paused: boolean) => {
+        setText(next);
+        setRefused('');
+        if (paused) setSettled(next);
+        else if (next.length > BIG) {
+            setSettled(next);
+            setBigText(true);
+        }
+    };
+    const typed = useMemo(() => (textView ? parseJson(settled) : null), [textView, settled]);
     const docDirty = useMemo(() => (doc && original ? !same(original, doc) : doc !== original), [doc, original]);
     const retyped = textView && text !== entered;
     const dirty = !readOnly && (docDirty || retyped);
 
     // What stops Apply, said where it is
-    const problem = useMemo(() => {
-        const next = typed ? (typed.ok ? typed.root : null) : doc;
-        if (typed && !typed.ok) return text.trim() ? `Line ${typed.line}: ${typed.message}` : '';
-        if (!next) return '';
-        const found = problems(next);
-        if (found.badNumber) return 'Fix the number that is flagged';
-        // The database's own duplicates stay; new ones would be merged without a word by jsonb
-        if (found.duplicates > (original ? problems(original).duplicates : 0)) return 'Two fields share a name. Rename one';
-        return '';
-    }, [typed, text, doc, original]);
+    const originalDuplicates = useMemo(() => (original ? problems(original).duplicates : 0), [original]);
+    const problem = useMemo(() => problemOf(typed, settled, doc, originalDuplicates), [typed, settled, doc, originalDuplicates]);
 
+    // New fields whose type is still open: what is typed in one reads as a number, true, false or null when it is one
+    // (Change type, in the row's menu, sets it for good)
+    const fresh = useRef(new Set<number>());
     const closed = useRef(false);
+    // What was typed in the last moment is saved too, when the editor goes
+    const draftOf = (at: string): JsonDraft => ({ base: value, doc, view, text: at, entered });
     useEffect(() => {
-        if (!closed.current) drafts?.write(dirty ? { base: value, doc, view, text, entered } : undefined);
+        if (!closed.current) drafts?.write(dirty ? draftOf(settled) : undefined);
+    }, [dirty, doc, view, settled, entered]);
+    const latest = useRef({ dirty, draft: draftOf(text) });
+    useEffect(() => {
+        latest.current = { dirty, draft: draftOf(text) };
     }, [dirty, doc, view, text, entered]);
-    const dirtyRef = useRef(dirty);
-    useEffect(() => {
-        dirtyRef.current = dirty;
-    }, [dirty]);
     useEffect(
         () => () => {
-            if (dirtyRef.current && !closed.current) drafts?.left?.();
+            const l = latest.current;
+            if (l.dirty && !closed.current) {
+                drafts?.write(l.draft);
+                drafts?.left?.();
+            }
         },
         [],
     );
@@ -310,13 +357,13 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
         onCancel();
     };
     const apply = () => {
-        if (readOnly || problem) return;
-        let next = doc;
-        if (textView && retyped) {
-            const parsed = parseJson(text);
-            if (!parsed.ok) return;
-            next = parsed.root;
-        }
+        if (readOnly) return;
+        // Parsed now, whatever the pause has caught up with
+        const live = liveText();
+        const parsed = textView && live !== entered ? parseJson(live) : null;
+        if (problemOf(textView ? (parsed ?? typed) : null, live, doc, originalDuplicates)) return;
+        let next = doc && inferTypes(doc, fresh.current);
+        if (parsed?.ok) next = parsed.root;
         end();
         if (!next || (original && same(original, next))) return onApply(undefined);
         onApply(serialize(next, value ? styleOf(value) : undefined));
@@ -390,6 +437,7 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
     const add = (up: Row | undefined, after?: Row) => {
         const { type, entries } = containerOf(up);
         const id = nextId();
+        fresh.current.add(id);
         const entry: JsonEntry = { id, key: type === 'list' ? '' : freeKey(entries, 'field'), value: { type: 'string', raw: '""' } };
         const at = after ? after.index + 1 : entries.length;
         write(up, [...entries.slice(0, at), entry, ...entries.slice(at)]);
@@ -455,13 +503,14 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
 
     const show = (next: View) => {
         if (next === view) return;
+        const live = liveText();
         setConfirming(false);
         if (next === 'text') {
-            const shown = doc ? serialize(doc, PRETTY) : '';
-            setText(shown);
+            const shown = doc ? serialize(inferTypes(doc, fresh.current), PRETTY) : '';
+            putText(shown);
             setEntered(shown);
-        } else if (retyped) {
-            const parsed = parseJson(text);
+        } else if (live !== entered) {
+            const parsed = parseJson(live);
             if (!parsed.ok) return setRefused('Fields can’t show text that isn’t valid JSON yet');
             setDoc(original ? rebase(original, parsed.root) : parsed.root);
             setQuery('');
@@ -471,7 +520,10 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
         setView(next);
     };
     const format = () => {
-        if (typed?.ok) setText(serialize(typed.root, PRETTY));
+        const live = liveText();
+        // The parse that follows the typing is this one, unless the typing is ahead of it
+        const parsed = live === settled && typed ? typed : parseJson(live);
+        if (parsed.ok) putText(serialize(parsed.root, PRETTY));
     };
 
     const requestCancel = () => (dirty ? setConfirming(true) : cancel());
@@ -571,7 +623,13 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
                                         <ContextMenuItem
                                             key={type}
                                             disabled={targetRow.entry.value.type === type}
-                                            onSelect={() => setValue(targetRow, converted(targetRow.entry.value, type))}
+                                            onSelect={() => {
+                                                const to = convert(targetRow.entry.value, type);
+                                                // A value that can't become that type stays as it is, and the reason is said
+                                                if (!to.ok) return setRefused(to.message);
+                                                fresh.current.delete(targetRow.entry.id);
+                                                setValue(targetRow, to.node);
+                                            }}
                                         >
                                             {label}
                                         </ContextMenuItem>
@@ -688,9 +746,15 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
                                     raw: encode(string.includes('\r\n') ? e.target.value.replace(/\n/g, '\r\n') : e.target.value),
                                 })
                             }
+                            // Leaving a new field settles its type (a number, true, false, null or text)
+                            onBlur={() => {
+                                if (!fresh.current.has(entry.id) || locked) return;
+                                const next = inferred(string);
+                                if (next.type !== 'string') setValue(row, next);
+                            }}
                             spellCheck={false}
                             autoComplete="off"
-                            placeholder="Empty text"
+                            placeholder={fresh.current.has(entry.id) ? 'Text, a number, true, false or null' : 'Empty text'}
                             className={cn(control, 'block w-full resize-none py-1')}
                         />
                     ) : node.type === 'number' ? (
@@ -727,12 +791,16 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
                     ) : node.type === 'null' ? (
                         <span className="flex h-7 items-center px-2 font-data text-xs text-fg4">null</span>
                     ) : (
-                        <span
-                            className="flex h-7 cursor-default items-center px-2 text-xs text-fg3"
-                            onClick={() => !hits && !removed && flip(entry.id)}
+                        <button
+                            type="button"
+                            // The chevron is the keyboard's way in; this only widens the click target
+                            tabIndex={-1}
+                            disabled={!!hits || removed}
+                            onClick={() => flip(entry.id)}
+                            className="flex h-7 w-full cursor-default items-center px-2 text-left text-xs text-fg3 outline-none"
                         >
                             {count(node.entries.filter((e) => !e.removed).length, node.type === 'list' ? 'item' : 'field')}
-                        </span>
+                        </button>
                     )}
                     {flag && <p className="px-2 pb-1 text-xs text-danger">{flag}</p>}
                 </div>
@@ -834,7 +902,21 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
 
             {textView ? (
                 <div className="mx-1.5 flex min-h-0 flex-auto flex-col rounded-md field-box">
-                    <TextArea text={text} readOnly={readOnly} invalid={!!problem} onChange={(t) => (setText(t), setRefused(''))} />
+                    {bigText ? (
+                        <div className="h-[50vh] min-h-0 flex-auto">
+                            <Suspense fallback={null}>
+                                <JsonTextEditor
+                                    initial={text}
+                                    readOnly={readOnly}
+                                    handle={textHandle}
+                                    onChange={(t) => typedText(t, true)}
+                                    onApply={apply}
+                                />
+                            </Suspense>
+                        </div>
+                    ) : (
+                        <TextArea text={text} readOnly={readOnly} invalid={!!problem} onChange={(t) => typedText(t, false)} />
+                    )}
                 </div>
             ) : !doc ? (
                 <div className="flex flex-col items-center gap-2 px-4 py-6">
@@ -858,7 +940,8 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
                     <ContextMenuTrigger asChild>
                         <div
                             ref={scrollRef}
-                            className="min-h-0 flex-auto overflow-auto px-1.5"
+                            // Capped, so a host with no height of its own never makes this render every row
+                            className="max-h-[80vh] min-h-0 flex-auto overflow-auto px-1.5"
                             onKeyDown={onTreeKeyDown}
                             onContextMenu={(e) => {
                                 const id = (e.target as HTMLElement).closest<HTMLElement>('[data-row-id]')?.dataset.rowId;
@@ -955,37 +1038,29 @@ export function JsonEditor({ value, nullable, readOnly = false, onApply, onCance
     );
 }
 
-/** The text view: a textarea over the same text coloured, so it grows with what is in it */
+/** The text view of a small document: a textarea over the same text coloured, so it grows with what is in it */
 function TextArea({ text, readOnly, invalid, onChange }: { text: string; readOnly: boolean; invalid: boolean; onChange: (text: string) => void }) {
-    const big = text.length > HIGHLIGHT_LIMIT;
     const type = 'px-2 py-1.5 font-data text-[13px] leading-5';
-    const area = (
-        <textarea
-            autoFocus
-            aria-label="JSON text"
-            aria-invalid={invalid || undefined}
-            readOnly={readOnly}
-            value={text}
-            onChange={(e) => onChange(e.target.value)}
-            spellCheck={false}
-            autoComplete="off"
-            // A megabyte wraps slowly
-            wrap={big ? 'off' : undefined}
-            className={cn(
-                type,
-                'resize-none bg-transparent outline-none',
-                big ? 'h-[50vh] min-h-0 flex-auto' : 'absolute inset-0 size-full overflow-hidden wrap-anywhere text-transparent caret-foreground',
-            )}
-        />
-    );
-    if (big) return area;
     return (
         <div className="min-h-24 flex-auto overflow-auto">
             <div className="relative min-h-full">
                 <pre aria-hidden className={cn(type, 'wrap-anywhere whitespace-pre-wrap')}>
                     <JsonView text={text} />{' '}
                 </pre>
-                {area}
+                <textarea
+                    autoFocus
+                    aria-label="JSON text"
+                    aria-invalid={invalid || undefined}
+                    readOnly={readOnly}
+                    value={text}
+                    onChange={(e) => onChange(e.target.value)}
+                    spellCheck={false}
+                    autoComplete="off"
+                    className={cn(
+                        type,
+                        'absolute inset-0 size-full resize-none overflow-hidden bg-transparent wrap-anywhere text-transparent caret-foreground outline-none',
+                    )}
+                />
             </div>
         </div>
     );

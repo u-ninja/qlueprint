@@ -4,7 +4,7 @@ Written on 2026-12-27. Work is on the branch `feat/essentials`, which also holds
 
 To continue, open Claude Code in this repo and say: "continue from docs/plans/next-steps.md".
 
-The owner approved this order: finish the missing basics, then the website, then the GitHub page and release 0.5.0.
+The owner approved this order: finish the missing basics, then the GitHub page and release 0.5.0, then the website (changed on 2026-12-29; see [release-0.5.0.md](release-0.5.0.md)).
 
 ## 1. Missing basics
 
@@ -51,8 +51,13 @@ The owner approved this order: finish the missing basics, then the website, then
 - [ ] `CHANGELOG.md`, version number, merge into `main`, tag. The owner approves the release first.
 - [ ] Delete the merged branches, locally and on GitHub.
 
+## Next: 0.5.1
+
+- [ ] Move vendor/sqlx-postgres and vendor/sqlx-mysql to sqlx 0.9.1 (finn, gwen), so libsqlite3-sys reaches 0.39 and RUSTSEC-2026-0459 is fixed. Then remove its entry from `src-tauri/.cargo/audit.toml` and re-run the database and SSH tests.
+
 ## Later
 
+- Cell History tab in the value inspector: design approved ([cell-history.md](cell-history.md)). Build after 0.5.0: milo reviews the history store and audit digest, liv builds the tab, lena verifies.
 - Redesign step 3: dashed amber edited cells and filter chips. Then step 4 (schema graph) and step 5 (dialogs and the other pages). See `docs/design/blueprint/README.md`.
 - Saved queries, backup and restore, a read-only mode for live databases, an Intel Mac version.
 - Signed installers for Windows and Mac: needs paid certificates, the owner's decision.

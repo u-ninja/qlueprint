@@ -1,7 +1,7 @@
 // Run with: node --test tests/json-doc.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clone, diff, parseJson, problems, rebase, same, serialize, styleOf, COMPACT, PRETTY } from '../src/lib/json-doc.ts';
+import { clone, convert, diff, parseJson, problems, rebase, same, serialize, styleOf, COMPACT, PRETTY } from '../src/lib/json-doc.ts';
 
 const parse = (text) => {
     const p = parseJson(text);
@@ -93,3 +93,45 @@ test('duplicate keys and invalid numbers are counted', () => {
     assert.equal(problems(parse('{"a":1,"\\u0061":2,"b":{"a":1}}')).duplicates, 1);
     assert.equal(problems({ type: 'number', raw: '1.' }).badNumber, true);
 });
+
+test('Change type never loses a value: what can’t convert stays, and says why', () => {
+    const one = (text) => parse(text);
+    const to = (text, type) => convert(one(text), type);
+    // Reads as the other type: converted
+    assert.deepEqual(to('"42"', 'number').node, { type: 'number', raw: '42' });
+    assert.deepEqual(to('" 1.5e3 "', 'number').node, { type: 'number', raw: '1.5e3' });
+    assert.deepEqual(to('"true"', 'boolean').node, { type: 'boolean', value: true });
+    // Doesn't: refused, with the value in the message
+    const hello = to('"hello"', 'number');
+    assert.equal(hello.ok, false);
+    assert.equal(hello.message, '“hello” isn’t a number');
+    assert.equal(to('""', 'number').message, 'Empty text isn’t a number');
+    assert.equal(to('"yes"', 'boolean').message, '“yes” isn’t true or false');
+    assert.equal(to('7', 'boolean').ok, false);
+    assert.equal(to('true', 'number').message, 'true isn’t a number');
+    assert.equal(to('[1]', 'number').ok, false);
+    // A long text is shortened in the message
+    assert.match(to(`"${'x'.repeat(100)}"`, 'number').message, /^“x{24}…” isn’t a number$/);
+});
+
+test('text takes anything, null is always fine, and containers only come from nothing', () => {
+    assert.deepEqual(to('7', 'string').node, { type: 'string', raw: '"7"' });
+    assert.deepEqual(to('{"a":[1]}', 'string').node, { type: 'string', raw: '"{\\"a\\":[1]}"' });
+    assert.deepEqual(to('"hello"', 'null').node, { type: 'null' });
+    assert.deepEqual(to('null', 'number').node, { type: 'number', raw: '0' });
+    assert.deepEqual(to('null', 'list').node, { type: 'list', entries: [] });
+    assert.deepEqual(to('""', 'object').node, { type: 'object', entries: [] });
+    assert.equal(to('"hello"', 'object').ok, false);
+    assert.equal(to('5', 'list').ok, false);
+    // An object and a list swap, keeping what is in them
+    const list = to('{"a":1,"b":2}', 'list').node;
+    assert.equal(serialize(list), '[1,2]');
+    assert.equal(serialize(convert(list, 'object').node), '{"0":1,"1":2}');
+    // The same type is itself
+    const n = parse('5');
+    assert.equal(convert(n, 'number').node, n);
+});
+
+function to(text, type) {
+    return convert(parse(text), type);
+}

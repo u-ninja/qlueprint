@@ -113,7 +113,12 @@ fn refuses_a_record_of_nothing_but_separators() {
     // Right at the limit is fine
     let mut bytes = vec![b','; parse::MAX_CELLS - 1];
     bytes.push(b'\n');
-    assert_eq!(records(&bytes, encoding_rs::UTF_8, COMMA).unwrap()[0].1.len(), parse::MAX_CELLS);
+    assert_eq!(
+        records(&bytes, encoding_rs::UTF_8, COMMA).unwrap()[0]
+            .1
+            .len(),
+        parse::MAX_CELLS
+    );
 }
 
 #[test]
@@ -124,7 +129,10 @@ fn cuts_a_huge_cell_in_the_preview() {
     fs::write(&path, format!("a,b\n{big},short\nx,y\n")).unwrap();
     let got = inspect_file(&path, ImportHint::default(), &[]).unwrap();
     assert!(got.first_rows[0].truncated);
-    assert_eq!(got.first_rows[0].cells[0].as_ref().unwrap().chars().count(), 1024);
+    assert_eq!(
+        got.first_rows[0].cells[0].as_ref().unwrap().chars().count(),
+        1024
+    );
     assert!(!got.first_rows[1].truncated);
     // Exactly 1,024 characters isn't cut
     fs::write(&path, format!("a\n{}\n", "z".repeat(1024))).unwrap();
@@ -145,15 +153,28 @@ fn previews_from_a_sample_that_stops_inside_a_record() {
     fs::write(&path, text).unwrap();
     let got = inspect_file(&path, ImportHint::default(), &[]).unwrap();
     // The 1 MiB sample holds a few whole rows; the one it cuts is left out, with no error
-    assert!((1..=4).contains(&got.first_rows.len()), "{}", got.first_rows.len());
-    assert!(got.first_rows.iter().all(|r| r.truncated && r.cells.len() == 2));
+    assert!(
+        (1..=4).contains(&got.first_rows.len()),
+        "{}",
+        got.first_rows.len()
+    );
+    assert!(
+        got.first_rows
+            .iter()
+            .all(|r| r.truncated && r.cells.len() == 2)
+    );
     fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
 fn decodes_utf16_latin1_and_a_byte_order_mark() {
     // UTF-8 BOM
-    let got = records(b"\xEF\xBB\xBFid,name\n1,Zo\xC3\xAB\n", encoding_rs::UTF_8, COMMA).unwrap();
+    let got = records(
+        b"\xEF\xBB\xBFid,name\n1,Zo\xC3\xAB\n",
+        encoding_rs::UTF_8,
+        COMMA,
+    )
+    .unwrap();
     assert_eq!(cells(&got[0].1), ["id", "name"]);
     assert_eq!(cells(&got[1].1), ["1", "Zoë"]);
     // UTF-16 with a BOM, as Excel writes "Unicode text"
@@ -210,32 +231,55 @@ fn reads_types_the_cheap_check_knows() {
     assert_eq!(classify("text"), Class::Text(None));
     assert_eq!(classify("timestamp with time zone"), Class::Other);
     assert!(is_whole("-12") && is_whole(" 7 ") && !is_whole("1.5") && !is_whole(""));
-    assert!(parses_as_float("1e5") && parses_as_float("-0.5") && !parses_as_float("1,5") && !parses_as_float("NaN"));
+    assert!(
+        parses_as_float("1e5")
+            && parses_as_float("-0.5")
+            && !parses_as_float("1,5")
+            && !parses_as_float("NaN")
+    );
 }
 
 #[test]
 fn matches_columns_by_name_without_guessing_twice() {
-    let columns: Vec<ImportColumn> = [("id", None), ("First Name", None), ("first_name2", None), ("created", Some("computed"))]
-        .iter()
-        .map(|(name, generated)| ImportColumn {
-            name: (*name).to_owned(),
-            type_name: "text".into(),
-            nullable: true,
-            has_default: false,
-            generated: generated.map(str::to_owned),
-        })
-        .collect();
+    let columns: Vec<ImportColumn> = [
+        ("id", None),
+        ("First Name", None),
+        ("first_name2", None),
+        ("created", Some("computed")),
+    ]
+    .iter()
+    .map(|(name, generated)| ImportColumn {
+        name: (*name).to_owned(),
+        type_name: "text".into(),
+        nullable: true,
+        has_default: false,
+        generated: generated.map(str::to_owned),
+    })
+    .collect();
     let file = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
-    let got = auto_match(&file(&["ID", " first name ", "created", "other"]), true, &columns);
+    let got = auto_match(
+        &file(&["ID", " first name ", "created", "other"]),
+        true,
+        &columns,
+    );
     assert_eq!(
         got,
-        [Some("id".to_owned()), Some("First Name".to_owned()), None, None]
+        [
+            Some("id".to_owned()),
+            Some("First Name".to_owned()),
+            None,
+            None
+        ]
     );
     // The same table column is given to one file column only
     let got = auto_match(&file(&["id", "ID"]), true, &columns);
     assert_eq!(got, [Some("id".to_owned()), None]);
     // No header: by position, when the counts agree (the computed column is never offered)
-    let got = auto_match(&file(&["Column 1", "Column 2", "Column 3"]), false, &columns);
+    let got = auto_match(
+        &file(&["Column 1", "Column 2", "Column 3"]),
+        false,
+        &columns,
+    );
     assert_eq!(got.len(), 3);
     assert_eq!(got[2].as_deref(), Some("first_name2"));
     assert_eq!(auto_match(&file(&["a"]), false, &columns), [None]);
@@ -291,15 +335,25 @@ fn reads_where_a_database_error_points() {
         (Some(3), Some("qty".to_owned()))
     );
     assert_eq!(copy_context("COPY t, line 12"), (Some(12), None));
-    assert_eq!(column_in("null value in column \"qty\" violates"), Some("qty".to_owned()));
-    assert_eq!(column_in("Data too long for column 'name' at row 1"), Some("name".to_owned()));
+    assert_eq!(
+        column_in("null value in column \"qty\" violates"),
+        Some("qty".to_owned())
+    );
+    assert_eq!(
+        column_in("Data too long for column 'name' at row 1"),
+        Some("name".to_owned())
+    );
     assert_eq!(column_in("duplicate key"), None);
 }
 
 #[test]
 fn the_audit_text_never_holds_a_value() {
-    let failure = Failure::new("database_rejected", ErrorCode::QueryFailed, "Key (email)=(a@b.c) exists")
-        .at(4021, Some("email".into()));
+    let failure = Failure::new(
+        "database_rejected",
+        ErrorCode::QueryFailed,
+        "Key (email)=(a@b.c) exists",
+    )
+    .at(4021, Some("email".into()));
     assert_eq!(failure.audit(), "database_rejected, line 4021");
     assert!(failure.text().starts_with("Line 4021, column “email”"));
     assert_eq!(Failure::stopped().audit(), "stopped");
@@ -369,7 +423,10 @@ static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 fn folder(name: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let folder = std::env::temp_dir().join(format!("qlueprint-import-{name}-{}-{n}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!(
+        "qlueprint-import-{name}-{}-{n}",
+        std::process::id()
+    ));
     fs::create_dir_all(&folder).unwrap();
     folder
 }
@@ -443,7 +500,12 @@ async fn import_items(
     fs::write(&path, csv).unwrap();
     let pool = Pool::Sqlite(pool.clone());
     let table = details(pool.clone(), "main", "items").await.unwrap();
-    let plan = Arc::new(make_plan(Dialect::Sqlite, &target("main", "items"), &table, &mapping(names))?);
+    let plan = Arc::new(make_plan(
+        Dialect::Sqlite,
+        &target("main", "items"),
+        &table,
+        &mapping(names),
+    )?);
     let job = Job {
         plan,
         path,
@@ -465,9 +527,17 @@ async fn imports_quotes_nulls_and_big_numbers() {
     let folder = folder("ok");
     let pool = sqlite(&folder).await;
     let csv = "id,name,note,amount\r\n9007199254740993,\"Ann \"\"A\"\"\",,12345678901.25\r\n2,Bob,\"\",\r\n3,\"multi\nline\",NULL,0.10\r\n";
-    let rows = import_items(&pool, &folder, csv, format(true), &["id", "name", "note", "amount"], false, &CancellationToken::new())
-        .await
-        .unwrap();
+    let rows = import_items(
+        &pool,
+        &folder,
+        csv,
+        format(true),
+        &["id", "name", "note", "amount"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(rows, 3);
     let got: Vec<(i64, String, Option<String>, Option<String>)> =
         sqlx::query_as("SELECT id, name, note, CAST(amount AS TEXT) FROM items ORDER BY id")
@@ -475,7 +545,15 @@ async fn imports_quotes_nulls_and_big_numbers() {
             .await
             .unwrap();
     assert_eq!(got[0], (2, "Bob".into(), Some(String::new()), None));
-    assert_eq!(got[1], (3, "multi\nline".into(), Some("NULL".into()), Some("0.1".into())));
+    assert_eq!(
+        got[1],
+        (
+            3,
+            "multi\nline".into(),
+            Some("NULL".into()),
+            Some("0.1".into())
+        )
+    );
     assert_eq!(got[2].0, 9_007_199_254_740_993);
     assert_eq!(got[2].1, "Ann \"A\"");
     assert_eq!(got[2].2, None);
@@ -491,9 +569,17 @@ async fn the_word_null_can_be_null() {
         kind: NullKind::Word,
         text: String::new(),
     };
-    import_items(&pool, &folder, "1,a,null,\n2,b,\"NULL\",\n", f, &["id", "name", "note", "amount"], false, &CancellationToken::new())
-        .await
-        .unwrap();
+    import_items(
+        &pool,
+        &folder,
+        "1,a,null,\n2,b,\"NULL\",\n",
+        f,
+        &["id", "name", "note", "amount"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     let notes: Vec<Option<String>> = sqlx::query_scalar("SELECT note FROM items ORDER BY id")
         .fetch_all(&pool)
         .await
@@ -508,9 +594,17 @@ async fn skips_columns_and_leaves_the_rest_to_the_database() {
     let folder = folder("skip");
     let pool = sqlite(&folder).await;
     // The middle file column is skipped; note and amount take their defaults (NULL)
-    import_items(&pool, &folder, "id,junk,name\n1,x,a\n2,y,b\n", format(true), &["id", "", "name"], false, &CancellationToken::new())
-        .await
-        .unwrap();
+    import_items(
+        &pool,
+        &folder,
+        "id,junk,name\n1,x,a\n2,y,b\n",
+        format(true),
+        &["id", "", "name"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(count(&pool).await, 2);
     fs::remove_dir_all(folder).unwrap();
 }
@@ -526,14 +620,40 @@ async fn refuses_a_mapping_that_cant_work() {
     };
     // NOT NULL name without a default left unmapped
     let err = run(&["id", ""]).await.unwrap_err();
-    assert!(err.message.contains("name needs a value"), "{}", err.message);
+    assert!(
+        err.message.contains("name needs a value"),
+        "{}",
+        err.message
+    );
     // The generated column is flagged, so it can't be matched
     let err = run(&["id", "doubled"]).await.unwrap_err();
-    assert!(err.message.contains("filled in by the database"), "{}", err.message);
+    assert!(
+        err.message.contains("filled in by the database"),
+        "{}",
+        err.message
+    );
     // The same column twice, one that isn't there, nothing at all
-    assert!(run(&["id", "id"]).await.unwrap_err().message.contains("Two file columns"));
-    assert!(run(&["id", "nope"]).await.unwrap_err().message.contains("no column nope"));
-    assert!(run(&["", ""]).await.unwrap_err().message.contains("at least one"));
+    assert!(
+        run(&["id", "id"])
+            .await
+            .unwrap_err()
+            .message
+            .contains("Two file columns")
+    );
+    assert!(
+        run(&["id", "nope"])
+            .await
+            .unwrap_err()
+            .message
+            .contains("no column nope")
+    );
+    assert!(
+        run(&["", ""])
+            .await
+            .unwrap_err()
+            .message
+            .contains("at least one")
+    );
     assert_eq!(count(&pool).await, 0);
     fs::remove_dir_all(folder).unwrap();
 }
@@ -547,16 +667,32 @@ async fn one_bad_row_leaves_the_table_as_it_was() {
     for i in 1..=1000 {
         csv.push_str(&format!("{},n{i}\n", if i == 700 { 5 } else { i }));
     }
-    let err = import_items(&pool, &folder, &csv, format(true), &["id", "name"], false, &CancellationToken::new())
-        .await
-        .unwrap_err();
+    let err = import_items(
+        &pool,
+        &folder,
+        &csv,
+        format(true),
+        &["id", "name"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.code, "database_rejected");
     assert_eq!(err.line, Some(701), "{}", err.text());
     assert_eq!(count(&pool).await, 0, "rolled back");
     // The connection still works for the next import
-    let rows = import_items(&pool, &folder, "id,name\n1,a\n", format(true), &["id", "name"], false, &CancellationToken::new())
-        .await
-        .unwrap();
+    let rows = import_items(
+        &pool,
+        &folder,
+        "id,name\n1,a\n",
+        format(true),
+        &["id", "name"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(rows, 1);
     fs::remove_dir_all(folder).unwrap();
 }
@@ -566,13 +702,29 @@ async fn names_the_line_and_column_of_a_bad_cell_and_a_ragged_row() {
     let folder = folder("bad");
     let pool = sqlite(&folder).await;
     // NOT NULL name left empty: an empty string for a text column, so this one is fine
-    import_items(&pool, &folder, "id,name\n1,\n", format(true), &["id", "name"], false, &CancellationToken::new())
-        .await
-        .unwrap();
+    import_items(
+        &pool,
+        &folder,
+        "id,name\n1,\n",
+        format(true),
+        &["id", "name"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(count(&pool).await, 1);
-    let err = import_items(&pool, &folder, "id,name\n2,a\n3\n", format(true), &["id", "name"], false, &CancellationToken::new())
-        .await
-        .unwrap_err();
+    let err = import_items(
+        &pool,
+        &folder,
+        "id,name\n2,a\n3\n",
+        format(true),
+        &["id", "name"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!((err.code, err.line), ("bad_value", Some(3)));
     assert!(err.message.contains("1 cells"), "{}", err.message);
     assert_eq!(count(&pool).await, 1);
@@ -583,15 +735,31 @@ async fn names_the_line_and_column_of_a_bad_cell_and_a_ragged_row() {
 async fn a_dry_run_writes_then_rolls_back() {
     let folder = folder("dry");
     let pool = sqlite(&folder).await;
-    let rows = import_items(&pool, &folder, "id,name\n1,a\n2,b\n", format(true), &["id", "name"], true, &CancellationToken::new())
-        .await
-        .unwrap();
+    let rows = import_items(
+        &pool,
+        &folder,
+        "id,name\n1,a\n2,b\n",
+        format(true),
+        &["id", "name"],
+        true,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(rows, 2);
     assert_eq!(count(&pool).await, 0);
     // The database's verdict: a bad row is found without writing anything
-    let err = import_items(&pool, &folder, "id,name\n1,a\n1,b\n", format(true), &["id", "name"], true, &CancellationToken::new())
-        .await
-        .unwrap_err();
+    let err = import_items(
+        &pool,
+        &folder,
+        "id,name\n1,a\n1,b\n",
+        format(true),
+        &["id", "name"],
+        true,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.line, Some(3));
     fs::remove_dir_all(folder).unwrap();
 }
@@ -602,9 +770,17 @@ async fn stopping_before_the_commit_writes_nothing() {
     let pool = sqlite(&folder).await;
     let token = CancellationToken::new();
     token.cancel();
-    let err = import_items(&pool, &folder, "id,name\n1,a\n", format(true), &["id", "name"], false, &token)
-        .await
-        .unwrap_err();
+    let err = import_items(
+        &pool,
+        &folder,
+        "id,name\n1,a\n",
+        format(true),
+        &["id", "name"],
+        false,
+        &token,
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.code, "stopped");
     assert_eq!(count(&pool).await, 0);
     // Stopped halfway through a big file
@@ -618,7 +794,16 @@ async fn stopping_before_the_commit_writes_nothing() {
         tokio::time::sleep(Duration::from_millis(150)).await;
         stopper.cancel();
     });
-    let result = import_items(&pool, &folder, &csv, format(true), &["id", "name"], false, &token).await;
+    let result = import_items(
+        &pool,
+        &folder,
+        &csv,
+        format(true),
+        &["id", "name"],
+        false,
+        &token,
+    )
+    .await;
     match result {
         Err(err) => {
             assert_eq!(err.code, "stopped");
@@ -642,14 +827,22 @@ async fn previews_a_file_and_guesses_the_header() {
     assert!(got.format.header && got.encoding_certain);
     assert_eq!(got.file_columns, ["ID", "Name"]);
     assert_eq!(got.first_rows.len(), 3);
-    assert_eq!(got.first_rows[0].cells, [Some("1".to_owned()), Some("A;b".to_owned())]);
+    assert_eq!(
+        got.first_rows[0].cells,
+        [Some("1".to_owned()), Some("A;b".to_owned())]
+    );
     // An empty cell is NULL in the preview, as it would be sent
     assert_eq!(got.first_rows[1].cells, [Some("2".to_owned()), None]);
     assert_eq!(got.ragged_rows, 1);
     assert_eq!(got.first_rows[1].line, 3);
     // Without matching names, numbers under text still read as a header; all numbers don't
     fs::write(&path, "1,2\n3,4\n").unwrap();
-    assert!(!inspect_file(&path, ImportHint::default(), &names).unwrap().format.header);
+    assert!(
+        !inspect_file(&path, ImportHint::default(), &names)
+            .unwrap()
+            .format
+            .header
+    );
     fs::write(&path, "x,y\n3,4\n").unwrap();
     let got = inspect_file(&path, ImportHint::default(), &names).unwrap();
     assert!(got.format.header);
@@ -706,7 +899,12 @@ fn flags_certain_problems_only() {
     // 2.5 in an integer column only warns; the empty NOT NULL non-text cell, abc and q block
     assert_eq!(
         got,
-        [(2, "id", false), (2, "note", true), (2, "amount", true), (3, "id", true)]
+        [
+            (2, "id", false),
+            (2, "note", true),
+            (2, "amount", true),
+            (3, "id", true)
+        ]
     );
     assert_eq!(checked.blocking_total, 3);
     fs::remove_dir_all(folder).unwrap();
@@ -720,20 +918,36 @@ fn flags_certain_problems_only() {
 // QLUEPRINT_EXPORT_ENGINE=pg cargo test import -- --ignored --test-threads=1
 
 async fn engine() -> (Pool, Dialect, &'static str) {
-    match std::env::var("QLUEPRINT_EXPORT_ENGINE").unwrap_or_default().as_str() {
+    match std::env::var("QLUEPRINT_EXPORT_ENGINE")
+        .unwrap_or_default()
+        .as_str()
+    {
         "pg" => {
             let url = std::env::var("QLUEPRINT_PG_URL").expect("QLUEPRINT_PG_URL");
-            (Pool::Postgres(sqlx::PgPool::connect(&url).await.unwrap()), Dialect::Postgres, "public")
+            (
+                Pool::Postgres(sqlx::PgPool::connect(&url).await.unwrap()),
+                Dialect::Postgres,
+                "public",
+            )
         }
         "mysql" | "mariadb" => {
             let url = std::env::var("QLUEPRINT_MYSQL_URL").expect("QLUEPRINT_MYSQL_URL");
             let pool = sqlx::MySqlPool::connect(&url).await.unwrap();
-            let schema: String = sqlx::query_scalar("SELECT DATABASE()").fetch_one(&pool).await.unwrap();
-            (Pool::Mysql(pool), Dialect::Mysql, Box::leak(schema.into_boxed_str()))
+            let schema: String = sqlx::query_scalar("SELECT DATABASE()")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            (
+                Pool::Mysql(pool),
+                Dialect::Mysql,
+                Box::leak(schema.into_boxed_str()),
+            )
         }
         "mssql" => {
             let (server, secret) = crate::mssql::test_server();
-            let (pool, _) = crate::mssql::MssqlPool::open(&server, secret, None).await.unwrap();
+            let (pool, _) = crate::mssql::MssqlPool::open(&server, secret, None)
+                .await
+                .unwrap();
             (Pool::Mssql(pool), Dialect::Mssql, "dbo")
         }
         other => panic!("QLUEPRINT_EXPORT_ENGINE is pg, mysql, mariadb or mssql, not {other:?}"),
@@ -743,8 +957,18 @@ async fn engine() -> (Pool, Dialect, &'static str) {
 /// Runs a statement the way the user would: on a fresh connection of the pool.
 async fn sql(pool: &Pool, statement: &str) {
     match pool {
-        Pool::Postgres(p) => drop(sqlx::raw_sql(AssertSqlSafe(statement.to_owned())).execute(p).await.unwrap()),
-        Pool::Mysql(p) => drop(sqlx::raw_sql(AssertSqlSafe(statement.to_owned())).execute(p).await.unwrap()),
+        Pool::Postgres(p) => drop(
+            sqlx::raw_sql(AssertSqlSafe(statement.to_owned()))
+                .execute(p)
+                .await
+                .unwrap(),
+        ),
+        Pool::Mysql(p) => drop(
+            sqlx::raw_sql(AssertSqlSafe(statement.to_owned()))
+                .execute(p)
+                .await
+                .unwrap(),
+        ),
         Pool::Mssql(p) => {
             crate::mssql::catalog(p, statement, &[]).await.unwrap();
         }
@@ -755,9 +979,21 @@ async fn sql(pool: &Pool, statement: &str) {
 async fn rows_in(pool: &Pool, table: &str) -> i64 {
     let statement = format!("SELECT COUNT(*) FROM {table}");
     match pool {
-        Pool::Postgres(p) => sqlx::query_scalar(AssertSqlSafe(statement)).fetch_one(p).await.unwrap(),
-        Pool::Mysql(p) => sqlx::query_scalar(AssertSqlSafe(statement)).fetch_one(p).await.unwrap(),
-        Pool::Mssql(p) => crate::mssql::catalog_rows(p, &statement, &[]).await.unwrap()[0][0].clone().unwrap().parse().unwrap(),
+        Pool::Postgres(p) => sqlx::query_scalar(AssertSqlSafe(statement))
+            .fetch_one(p)
+            .await
+            .unwrap(),
+        Pool::Mysql(p) => sqlx::query_scalar(AssertSqlSafe(statement))
+            .fetch_one(p)
+            .await
+            .unwrap(),
+        Pool::Mssql(p) => crate::mssql::catalog_rows(p, &statement, &[])
+            .await
+            .unwrap()[0][0]
+            .clone()
+            .unwrap()
+            .parse()
+            .unwrap(),
         Pool::Sqlite(_) => unreachable!(),
     }
 }
@@ -774,7 +1010,12 @@ async fn import_into(
     token: &CancellationToken,
 ) -> Result<u64, Failure> {
     let details = details(pool.clone(), schema, table).await.unwrap();
-    let plan = Arc::new(make_plan(engine, &target(schema, table), &details, &mapping(names))?);
+    let plan = Arc::new(make_plan(
+        engine,
+        &target(schema, table),
+        &details,
+        &mapping(names),
+    )?);
     let job = Job {
         plan,
         path: csv_path.to_owned(),
@@ -810,7 +1051,20 @@ async fn imports_into_the_engine() {
         let (pool, path) = (pool.clone(), path.clone());
         // As many names as the file has columns
         let width = csv.lines().next().unwrap().split(',').count();
-        async move { import_into(&pool, engine, schema, &table_name(), &path, format(true), &names[..width], dry, &CancellationToken::new()).await }
+        async move {
+            import_into(
+                &pool,
+                engine,
+                schema,
+                &table_name(),
+                &path,
+                format(true),
+                &names[..width],
+                dry,
+                &CancellationToken::new(),
+            )
+            .await
+        }
     };
     fn table_name() -> String {
         format!("qp_import_{}", std::process::id())
@@ -822,7 +1076,10 @@ async fn imports_into_the_engine() {
     // A too-long value on line 4 rolls everything back and names its line and column
     let bad = "id,name,note,amount,big\n10,a,,,\n11,b,,,\n12,this name is far too long for it,,,\n13,d,,,\n";
     let err = run(bad, false).await.unwrap_err();
-    assert!(err.line == Some(4) || err.line.is_none() && err.code == "bad_value", "{err:?}");
+    assert!(
+        err.line == Some(4) || err.line.is_none() && err.code == "bad_value",
+        "{err:?}"
+    );
     assert_eq!(rows_in(&pool, &full).await, 3, "rolled back");
     // A duplicate key on line 3 of a file the cheap check passes: the database finds the line
     let dup = "id,name,note,amount,big\n20,a,,,\n1,b,,,\n21,c,,,\n";
@@ -835,10 +1092,12 @@ async fn imports_into_the_engine() {
     assert_eq!(rows_in(&pool, &full).await, 3);
     // The values came through exactly
     if let Pool::Postgres(p) = &pool {
-        let big: Option<i64> = sqlx::query_scalar(AssertSqlSafe(format!("SELECT big FROM {full} WHERE id = 1")))
-            .fetch_one(p)
-            .await
-            .unwrap();
+        let big: Option<i64> = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT big FROM {full} WHERE id = 1"
+        )))
+        .fetch_one(p)
+        .await
+        .unwrap();
         assert_eq!(big, Some(9_007_199_254_740_993));
     }
     sql(&pool, &format!("DROP TABLE {full}")).await;
@@ -870,7 +1129,12 @@ async fn imports_a_million_rows_in_flat_memory() {
         let mut file = std::io::BufWriter::new(fs::File::create(&path).unwrap());
         writeln!(file, "id,t,n").unwrap();
         for i in 1..=rows {
-            writeln!(file, "{i},\"row text, to give it some width {i}\",{}.25", i % 1000).unwrap();
+            writeln!(
+                file,
+                "{i},\"row text, to give it some width {i}\",{}.25",
+                i % 1000
+            )
+            .unwrap();
         }
     }
     let baseline = rss_kb();
@@ -885,9 +1149,19 @@ async fn imports_a_million_rows_in_flat_memory() {
         })
     };
     let started = Instant::now();
-    let done = import_into(&pool, engine, schema, &table, &path, format(true), &["id", "t", "n"], false, &CancellationToken::new())
-        .await
-        .unwrap();
+    let done = import_into(
+        &pool,
+        engine,
+        schema,
+        &table,
+        &path,
+        format(true),
+        &["id", "t", "n"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     sampler.abort();
     let grew_mb = (peak.load(Ordering::Relaxed) - baseline) / 1024;
     println!(
@@ -908,7 +1182,10 @@ fn rss_kb() -> u64 {
         .args(["-o", "rss=", "-p", &std::process::id().to_string()])
         .output()
         .unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0)
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .unwrap_or(0)
 }
 
 fn full_name(engine: Dialect, schema: &str, table: &str) -> String {
@@ -930,34 +1207,82 @@ async fn flags_generated_columns_and_refuses_what_cant_roll_back() {
     let full = full_name(engine, schema, &table);
     sql(&pool, &format!("DROP TABLE IF EXISTS {full}")).await;
     let ddl = match engine {
-        Dialect::Postgres => "id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name VARCHAR(20), calc INT GENERATED ALWAYS AS (id * 2) STORED",
-        Dialect::Mysql => "id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20), calc INT AS (CHAR_LENGTH(name)) VIRTUAL",
-        Dialect::Mssql => "id INT IDENTITY(1,1) PRIMARY KEY, name VARCHAR(20), calc AS (id * 2), stamp ROWVERSION",
+        Dialect::Postgres => {
+            "id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name VARCHAR(20), calc INT GENERATED ALWAYS AS (id * 2) STORED"
+        }
+        Dialect::Mysql => {
+            "id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20), calc INT AS (CHAR_LENGTH(name)) VIRTUAL"
+        }
+        Dialect::Mssql => {
+            "id INT IDENTITY(1,1) PRIMARY KEY, name VARCHAR(20), calc AS (id * 2), stamp ROWVERSION"
+        }
         Dialect::Sqlite => unreachable!(),
     };
     sql(&pool, &format!("CREATE TABLE {full} ({ddl})")).await;
     let got = details(pool.clone(), schema, &table).await.unwrap();
-    let flags: Vec<(&str, Option<&str>)> = got.columns.iter().map(|c| (c.name.as_str(), c.generated.as_deref())).collect();
+    let flags: Vec<(&str, Option<&str>)> = got
+        .columns
+        .iter()
+        .map(|c| (c.name.as_str(), c.generated.as_deref()))
+        .collect();
     assert_eq!(flags[0], ("id", Some("identity")));
     assert_eq!(flags[1], ("name", None));
     assert_eq!(flags[2], ("calc", Some("computed")));
     let path = folder.join("in.csv");
     fs::write(&path, "id,name\n1,a\n").unwrap();
-    let err = import_into(&pool, engine, schema, &table, &path, format(true), &["id", "name"], false, &CancellationToken::new())
-        .await
-        .unwrap_err();
-    assert!(err.message.contains("filled in by the database"), "{}", err.message);
+    let err = import_into(
+        &pool,
+        engine,
+        schema,
+        &table,
+        &path,
+        format(true),
+        &["id", "name"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.message.contains("filled in by the database"),
+        "{}",
+        err.message
+    );
     // Skipping the generated columns works, and the database numbers the rows
-    let rows = import_into(&pool, engine, schema, &table, &path, format(true), &["", "name"], false, &CancellationToken::new())
-        .await
-        .unwrap();
+    let rows = import_into(
+        &pool,
+        engine,
+        schema,
+        &table,
+        &path,
+        format(true),
+        &["", "name"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(rows, 1);
     sql(&pool, &format!("DROP TABLE {full}")).await;
     if engine == Dialect::Mysql {
-        sql(&pool, &format!("CREATE TABLE {full} (id INT, name VARCHAR(20)) ENGINE=MyISAM")).await;
-        let err = import_into(&pool, engine, schema, &table, &path, format(true), &["id", "name"], false, &CancellationToken::new())
-            .await
-            .unwrap_err();
+        sql(
+            &pool,
+            &format!("CREATE TABLE {full} (id INT, name VARCHAR(20)) ENGINE=MyISAM"),
+        )
+        .await;
+        let err = import_into(
+            &pool,
+            engine,
+            schema,
+            &table,
+            &path,
+            format(true),
+            &["id", "name"],
+            false,
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.code, "not_transactional");
         sql(&pool, &format!("DROP TABLE {full}")).await;
     }
@@ -973,7 +1298,11 @@ async fn stops_an_import_midway() {
     let table = format!("qp_stopping_{}", std::process::id());
     let full = full_name(engine, schema, &table);
     sql(&pool, &format!("DROP TABLE IF EXISTS {full}")).await;
-    sql(&pool, &format!("CREATE TABLE {full} (id BIGINT NOT NULL PRIMARY KEY, t VARCHAR(100) NOT NULL)")).await;
+    sql(
+        &pool,
+        &format!("CREATE TABLE {full} (id BIGINT NOT NULL PRIMARY KEY, t VARCHAR(100) NOT NULL)"),
+    )
+    .await;
     let path = folder.join("big.csv");
     {
         use std::io::Write;
@@ -990,18 +1319,38 @@ async fn stops_an_import_midway() {
         tokio::time::sleep(Duration::from_millis(700)).await;
         stopper.cancel();
     });
-    let err = import_into(&pool, engine, schema, &table, &path, format(true), &["id", "t"], false, &token)
-        .await
-        .unwrap_err();
+    let err = import_into(
+        &pool,
+        engine,
+        schema,
+        &table,
+        &path,
+        format(true),
+        &["id", "t"],
+        false,
+        &token,
+    )
+    .await
+    .unwrap_err();
     println!("stopped after {:?}", started.elapsed());
     assert_eq!(err.code, "stopped", "{err:?}");
     assert!(started.elapsed() < Duration::from_secs(8));
     assert_eq!(rows_in(&pool, &full).await, 0);
     // And the pool still works
     fs::write(&path, "id,t\n1,a\n").unwrap();
-    let rows = import_into(&pool, engine, schema, &table, &path, format(true), &["id", "t"], false, &CancellationToken::new())
-        .await
-        .unwrap();
+    let rows = import_into(
+        &pool,
+        engine,
+        schema,
+        &table,
+        &path,
+        format(true),
+        &["id", "t"],
+        false,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(rows, 1);
     sql(&pool, &format!("DROP TABLE {full}")).await;
     fs::remove_dir_all(folder).unwrap();

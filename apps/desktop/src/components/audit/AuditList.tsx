@@ -1,7 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { StatusDot } from '@/components/shell/StatusDot';
-import { eventLabel, failed, useAudit, type AuditEvent } from '@/stores/audit';
+import { eventName, failed, useAudit, type AuditEvent } from '@/stores/audit';
 import { cn } from '@/lib/utils';
 
 const ROW_HEIGHT = 28;
@@ -43,7 +43,7 @@ function Row({ event, selected }: { event: AuditEvent; selected: boolean }) {
             </time>
             <span className="flex w-36 flex-none items-center gap-2">
                 <StatusDot state={failed(event) ? 'failed' : 'open'} />
-                <span className="truncate">{eventLabel[event.event]}</span>
+                <span className="truncate">{eventName(event.event)}</span>
             </span>
             <span className="w-36 flex-none truncate text-fg2" title={event.details.label}>
                 {event.details.label}

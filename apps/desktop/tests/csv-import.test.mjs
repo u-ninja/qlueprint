@@ -76,6 +76,16 @@ test('the same mapping keeps its array, so nothing downstream runs again', () =>
     assert.equal(m.isRequired(col('x', { nullable: false, hasDefault: true })), false);
 });
 
+test('the first look at a file takes the guess, and the same file again keeps what was matched', () => {
+    const guess = ['email', 'name'];
+    // First open: nothing matched yet, the file is new
+    assert.deepEqual(m.nextMapping(columns, [], guess, false), guess);
+    // The same columns again (an option changed): the person's matching stays, even a skip
+    assert.deepEqual(m.nextMapping(columns, ['name', null], guess, true), ['name', null]);
+    // Another file: the guess again
+    assert.deepEqual(m.nextMapping(columns, ['name', null], guess, false), guess);
+});
+
 test('the preview keeps the file’s order and leaves skipped columns out', () => {
     assert.deepEqual(m.previewColumns(['A', 'B', 'C'], ['x', null, 'z']), [
         { from: 0, to: 'x', name: 'A' },

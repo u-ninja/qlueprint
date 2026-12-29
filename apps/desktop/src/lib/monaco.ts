@@ -86,6 +86,17 @@ applyTheme();
 // src/stores/ui.ts sets data-theme on <html>; follow it, including system theme flips
 new MutationObserver(applyTheme).observe(document.documentElement, { attributeFilter: ['data-theme'] });
 
+/** What every Monaco editor in the app shares: the size of the text, no minimap, slim scrollbars, widgets above their editor */
+export const baseOptions: monaco.editor.IStandaloneEditorConstructionOptions = {
+    fontSize: 13,
+    lineHeight: 20,
+    minimap: { enabled: false },
+    scrollBeyondLastLine: false,
+    scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
+    automaticLayout: true,
+    fixedOverflowWidgets: true,
+};
+
 /** The SQL font chosen in Settings */
 export const fontFamily = () => getComputedStyle(document.documentElement).getPropertyValue('--mono').trim();
 

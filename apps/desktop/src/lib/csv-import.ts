@@ -55,6 +55,14 @@ export function validMapping(columns: ImportColumn[], mapping: (string | null)[]
     return mapping.map((m) => (m !== null && names.has(m) ? m : null));
 }
 
+/**
+ * The mapping once the file has been looked at again. A file with the same columns as before keeps what was matched
+ * (by hand or not); another file takes the guess. `sameFile` is worked out before the mapping is stored, never in the
+ * updater, which runs later
+ */
+export const nextMapping = (columns: ImportColumn[], prev: (string | null)[], guess: (string | null)[], sameFile: boolean) =>
+    keepIfSame(prev, validMapping(columns, sameFile ? prev : guess));
+
 /** `next`, or `prev` itself when it says the same, so what depends on the mapping isn't run again for nothing */
 export const keepIfSame = (prev: (string | null)[], next: (string | null)[]) =>
     prev.length === next.length && prev.every((m, i) => m === next[i]) ? prev : next;

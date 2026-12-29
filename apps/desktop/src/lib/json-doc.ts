@@ -366,6 +366,74 @@ export function clone(node: JsonNode): JsonNode {
     return root;
 }
 
+/** A short look at a value for a message: “hello”, but not a whole paragraph */
+const brief = (text: string) => `“${text.length > 24 ? `${text.slice(0, 24)}…` : text}”`;
+
+/** A scalar's text: what a string says, a number's digits, true or false; nothing for null and containers */
+const textOf = (node: JsonNode) =>
+    node.type === 'string' ? decode(node.raw) : node.type === 'number' ? node.raw : node.type === 'boolean' ? String(node.value) : '';
+
+/** A value as a message names it: what it says, or what it is */
+const describe = (node: JsonNode) =>
+    node.type === 'string'
+        ? node.raw === '""'
+            ? 'Empty text'
+            : brief(textOf(node))
+        : node.type === 'null'
+          ? 'null'
+          : isContainer(node)
+            ? `This ${node.type === 'list' ? 'list' : 'object'}`
+            : textOf(node);
+
+/**
+ * The value as another type, when that loses nothing: a number or true/false only from text that reads as one, an
+ * object or list only from something with nothing in it, text from anything. Otherwise why not, for the person
+ */
+export function convert(node: JsonNode, type: JsonNode['type']): { ok: true; node: JsonNode } | { ok: false; message: string } {
+    const ok = (next: JsonNode) => ({ ok: true as const, node: next });
+    const no = (message: string) => ({ ok: false as const, message });
+    if (node.type === type) return ok(node);
+    const entries = isContainer(node) ? node.entries.filter((e) => !e.removed) : [];
+    const text = textOf(node);
+    if (type === 'string') return ok({ type, raw: encode(isContainer(node) ? serialize(node, COMPACT) : text) });
+    if (type === 'null') return ok({ type });
+    if (type === 'number') {
+        if (node.type === 'string' && isNumber(text.trim())) return ok({ type, raw: text.trim() });
+        return node.type === 'null' ? ok({ type, raw: '0' }) : no(`${describe(node)} isn’t a number`);
+    }
+    if (type === 'boolean') {
+        if (node.type === 'string' && (text === 'true' || text === 'false')) return ok({ type, value: text === 'true' });
+        return node.type === 'null' ? ok({ type, value: false }) : no(`${describe(node)} isn’t true or false`);
+    }
+    // An object or a list: from the other one, keeping what is in it, or from nothing
+    if (isContainer(node)) return ok({ type, entries: entries.map((e, i) => ({ ...e, key: type === 'list' ? '' : e.key || encode(String(i)) })) });
+    if (node.type === 'null' || text === '') return ok({ type, entries: [] });
+    return no(`${describe(node)} can’t become ${type === 'list' ? 'a list' : 'an object'} without losing it`);
+}
+
+/** What text typed into a new field means: a number, true, false or null when it reads as one, else the text */
+export function inferred(text: string): JsonNode {
+    const t = text.trim();
+    if (t === 'true' || t === 'false') return { type: 'boolean', value: t === 'true' };
+    if (t === 'null') return { type: 'null' };
+    if (t !== '' && isNumber(t)) return { type: 'number', raw: t };
+    return { type: 'string', raw: encode(text) };
+}
+
+/** `node` with the text of the entries in `ids` read as what it says (see `inferred`); other nodes are kept as they are */
+export function inferTypes(node: JsonNode, ids: ReadonlySet<number>): JsonNode {
+    if (!ids.size || !isContainer(node)) return node;
+    let changed = false;
+    const entries = node.entries.map((e) => {
+        const typed = ids.has(e.id) && e.value.type === 'string' ? inferred(decode(e.value.raw)) : e.value;
+        const value = inferTypes(typed, ids);
+        if (value === e.value) return e;
+        changed = true;
+        return { ...e, value };
+    });
+    return changed ? { ...node, entries } : node;
+}
+
 /** An entry's ancestors, nearest first */
 export type Trail = { id: number; up: Trail } | undefined;
 

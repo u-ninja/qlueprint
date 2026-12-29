@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { StatusDot } from '@/components/shell/StatusDot';
-import { eventLabel, failed, useAudit } from '@/stores/audit';
+import { eventName, failed, useAudit } from '@/stores/audit';
 import { engineName } from '@/lib/engines';
 import { count } from '@/lib/utils';
 import { localTime } from './AuditList';
@@ -26,7 +26,7 @@ export function AuditDetails() {
         <section aria-label="Entry details" className="flex h-full flex-col">
             <header className="flex h-10 flex-none items-center gap-2 px-4">
                 <StatusDot state={failed(event) ? 'failed' : 'open'} />
-                <h2 className="font-medium">{eventLabel[event.event]}</h2>
+                <h2 className="font-medium">{eventName(event.event)}</h2>
                 <span className={`${mono} text-fg4`}>#{event.id}</span>
                 <time dateTime={new Date(event.at).toISOString()} title={new Date(event.at).toISOString()} className={`${mono} ml-auto text-fg3`}>
                     {localTime(event.at)}

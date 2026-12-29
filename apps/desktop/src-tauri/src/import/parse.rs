@@ -24,9 +24,15 @@ pub(crate) const SAMPLE: usize = 1024 * 1024;
 pub(crate) enum ParseError {
     Io(io::Error),
     /// The bytes aren't valid in the file's encoding. `line` is where the reader had got to.
-    Encoding { line: u64 },
-    TooLong { line: u64 },
-    Unterminated { line: u64 },
+    Encoding {
+        line: u64,
+    },
+    TooLong {
+        line: u64,
+    },
+    Unterminated {
+        line: u64,
+    },
 }
 
 impl ParseError {

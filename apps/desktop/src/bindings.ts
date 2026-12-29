@@ -193,7 +193,7 @@ export type AuditEvent_Deserialize = {
 	id: number,
 	/**  Unix time in milliseconds (UTC). */
 	at: number,
-	event: EventKind,
+	event: EventName,
 	connectionId?: string | null,
 	details: Details_Deserialize,
 	hash: string,
@@ -203,7 +203,7 @@ export type AuditEvent_Serialize = {
 	id: number,
 	/**  Unix time in milliseconds (UTC). */
 	at: number,
-	event: EventKind,
+	event: EventName,
 	connectionId: string | null,
 	details: Details_Serialize,
 	hash: string,
@@ -614,6 +614,12 @@ export type EventKind = "connection_saved" | "connection_opened" | "connection_f
 "ssh_host_trusted" | 
 /**  Rows from a CSV file were written to a table (or, as a check, written and rolled back). */
 "table_imported";
+
+/**
+ *  An entry's event as listed: a known kind, or the raw name of one this build doesn't know (a
+ *  log written by a newer version), so the list still loads. Serialized as the plain string.
+ */
+export type EventName = EventKind | string;
 
 export type ExportDone = {
 	rows: number,

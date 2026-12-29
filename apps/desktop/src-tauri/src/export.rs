@@ -21,14 +21,15 @@ use tokio_util::sync::CancellationToken;
 use crate::audit::{Audit, EventKind};
 use crate::cancel::{self, release, release_sqlite, stopped, supervise, unless_stopped};
 use crate::db::{
-    CommandError, Connections, Dialect, ErrorCode, Pool, chosen_file, invalid, query_failed, require,
+    CommandError, Connections, Dialect, ErrorCode, Pool, chosen_file, invalid, query_failed,
+    require,
 };
 use crate::mssql::MssqlPool;
 use crate::plan::{one_statement, read_only};
 use crate::query::{
-    ColumnKind, QueryOutput, ResultColumn, audit_base, column_type, columns_of, elapsed_ms,
-    mysql_cell, name_columns, non_empty, pg_cell, run_details, sqlite_cell, sqlite_type,
-    use_database, Throttle,
+    ColumnKind, QueryOutput, ResultColumn, Throttle, audit_base, column_type, columns_of,
+    elapsed_ms, mysql_cell, name_columns, non_empty, pg_cell, run_details, sqlite_cell,
+    sqlite_type, use_database,
 };
 use crate::saved::Saved;
 

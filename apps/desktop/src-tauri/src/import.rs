@@ -25,7 +25,7 @@ use crate::db::{CommandError, Connections, Dialect, ErrorCode, Pool, chosen_file
 use crate::inspect::{DetailColumn, TableDetails, details};
 use crate::query::{audit_base, elapsed_ms, non_empty, run_details};
 use crate::saved::Saved;
-use parse::{Decoded, Syntax, Record, SAMPLE};
+use parse::{Decoded, Record, SAMPLE, Syntax};
 
 /// Rows shown in the preview.
 const PREVIEW_ROWS: usize = 20;
@@ -355,11 +355,9 @@ fn classify(type_name: &str) -> Class {
     match word {
         "int" | "integer" | "bigint" | "smallint" | "tinyint" | "mediumint" | "serial"
         | "bigserial" | "smallserial" | "int2" | "int4" | "int8" => Class::Int,
-        "decimal" | "numeric" | "float" | "double" | "real" | "money" | "smallmoney"
-        | "float4" | "float8" | "number" => Class::Number,
-        "char" | "varchar" | "nchar" | "nvarchar" | "bpchar" | "character" => {
-            Class::Text(limit())
-        }
+        "decimal" | "numeric" | "float" | "double" | "real" | "money" | "smallmoney" | "float4"
+        | "float8" | "number" => Class::Number,
+        "char" | "varchar" | "nchar" | "nvarchar" | "bpchar" | "character" => Class::Text(limit()),
         "text" | "tinytext" | "mediumtext" | "longtext" | "ntext" | "citext" | "string" => {
             Class::Text(None)
         }
@@ -378,7 +376,6 @@ fn is_whole(text: &str) -> bool {
 }
 
 // ---- The plan: which file column feeds which table column -----------------------------------
-
 
 #[derive(Debug)]
 struct Col {
@@ -473,11 +470,7 @@ fn make_plan(
         )));
     }
     Ok(Plan {
-        table: format!(
-            "{}.{}",
-            engine.name(&target.schema),
-            engine.name(name)
-        ),
+        table: format!("{}.{}", engine.name(&target.schema), engine.name(name)),
         schema: target.schema.clone(),
         name: name.clone(),
         cols,
@@ -620,7 +613,9 @@ impl Rows {
                             problem("Not a number.".into(), true);
                         }
                     }
-                    Class::Number if !parses_as_float(text) => problem("Not a number.".into(), true),
+                    Class::Number if !parses_as_float(text) => {
+                        problem("Not a number.".into(), true)
+                    }
                     Class::Text(Some(limit)) if text.chars().count() > limit => problem(
                         format!("Longer than the column’s {limit} characters."),
                         true,
@@ -635,7 +630,10 @@ impl Rows {
 }
 
 fn row_cost(cells: &[Option<String>]) -> usize {
-    cells.iter().map(|c| c.as_ref().map_or(0, String::len) + 8).sum()
+    cells
+        .iter()
+        .map(|c| c.as_ref().map_or(0, String::len) + 8)
+        .sum()
 }
 
 // ---- Handing batches to the writer ----------------------------------------------------------
@@ -682,7 +680,6 @@ impl Job {
         });
         rx
     }
-
 }
 
 fn produce(
@@ -830,10 +827,15 @@ pub async fn import_inspect(
     chosen_file(&app, &request.path, "Open", true)?;
     let target = request.target;
     let open = connections.get(&target.id)?;
-    let pool = open.pool_for(non_empty(target.database.clone()).as_deref()).await?;
+    let pool = open
+        .pool_for(non_empty(target.database.clone()).as_deref())
+        .await?;
     let table = details(pool, &target.schema, &target.table).await?;
     if table.view {
-        return Err(invalid(format!("{} is a view. Import into a table.", target.table)));
+        return Err(invalid(format!(
+            "{} is a view. Import into a table.",
+            target.table
+        )));
     }
     let columns = import_columns(&table);
     let path = PathBuf::from(&request.path);
@@ -880,7 +882,11 @@ fn inspect_file(
                 encoding.name()
             ))
         })?;
-    let quote = hint.quote.as_deref().and_then(|q| q.bytes().next()).unwrap_or(b'"');
+    let quote = hint
+        .quote
+        .as_deref()
+        .and_then(|q| q.bytes().next())
+        .unwrap_or(b'"');
     let delimiter = match &hint.delimiter {
         Some(d) => d.clone(),
         None => (parse::sniff_delimiter(&text, quote) as char).to_string(),
@@ -900,7 +906,10 @@ fn inspect_file(
     // From the sample already read, not the file again. A sample that stops short of the file
     // may end in the middle of a record: that last one, or an error in it, is left out
     let cut = file_bytes > sample.len() as u64;
-    let mut reader = parse::Reader::new(Decoded::new(std::io::Cursor::new(&sample), encoding), syntax);
+    let mut reader = parse::Reader::new(
+        Decoded::new(std::io::Cursor::new(&sample), encoding),
+        syntax,
+    );
     let mut records: Vec<(u64, Vec<(String, bool)>)> = Vec::new();
     let mut record = Record::default();
     while records.len() < PREVIEW_ROWS + 1 {
@@ -933,12 +942,14 @@ fn inspect_file(
     }
     let skip = usize::from(format.header);
     let file_columns: Vec<String> = match records.first() {
-        Some((_, cells)) if format.header => cells.iter().map(|(t, _)| t.trim().to_owned()).collect(),
+        Some((_, cells)) if format.header => {
+            cells.iter().map(|(t, _)| t.trim().to_owned()).collect()
+        }
         _ => (1..=width).map(|n| format!("Column {n}")).collect(),
     };
     let rows = records.iter().skip(skip);
-    let ragged_rows = u32::try_from(rows.clone().filter(|(_, c)| c.len() != width).count())
-        .unwrap_or(u32::MAX);
+    let ragged_rows =
+        u32::try_from(rows.clone().filter(|(_, c)| c.len() != width).count()).unwrap_or(u32::MAX);
     let first_rows = rows
         .take(PREVIEW_ROWS)
         .map(|(line, cells)| ImportRow {
@@ -978,12 +989,17 @@ fn looks_like_header(records: &[(u64, Vec<(String, bool)>)], table_columns: &[St
         return true;
     };
     let names: Vec<String> = table_columns.iter().map(|n| normalise(n)).collect();
-    if first.iter().any(|(t, _)| names.contains(&normalise(t.trim()))) {
+    if first
+        .iter()
+        .any(|(t, _)| names.contains(&normalise(t.trim())))
+    {
         return true;
     }
     let numeric = |cells: &[(String, bool)]| cells.iter().any(|(t, _)| parses_as_float(t));
     match records.get(1) {
-        Some((_, second)) => !numeric(first) && numeric(second) || !numeric(first) && !numeric(second),
+        Some((_, second)) => {
+            !numeric(first) && numeric(second) || !numeric(first) && !numeric(second)
+        }
         None => !numeric(first),
     }
 }
@@ -994,9 +1010,7 @@ async fn prepare(
     connections: &Connections,
 ) -> Result<(Pool, Arc<Plan>), Failure> {
     let target = &request.target;
-    let open = connections
-        .get(&target.id)
-        .map_err(Failure::from)?;
+    let open = connections.get(&target.id).map_err(Failure::from)?;
     let pool = open
         .pool_for(non_empty(target.database.clone()).as_deref())
         .await
@@ -1019,7 +1033,9 @@ pub async fn import_check(
     connections: State<'_, Connections>,
 ) -> Result<ImportChecked, CommandError> {
     chosen_file(&app, &request.path, "Open", true)?;
-    let (_, plan) = prepare(&request, &connections).await.map_err(Failure::into_error)?;
+    let (_, plan) = prepare(&request, &connections)
+        .await
+        .map_err(Failure::into_error)?;
     let path = PathBuf::from(&request.path);
     let format = request.format;
     tokio::task::spawn_blocking(move || check_file(&path, &format, plan))
@@ -1028,7 +1044,11 @@ pub async fn import_check(
         .map_err(Failure::into_error)
 }
 
-fn check_file(path: &Path, format: &ImportFormat, plan: Arc<Plan>) -> Result<ImportChecked, Failure> {
+fn check_file(
+    path: &Path,
+    format: &ImportFormat,
+    plan: Arc<Plan>,
+) -> Result<ImportChecked, Failure> {
     let mut rows = Rows::open(path, format, plan)?;
     let mut checked = ImportChecked {
         rows: 0,
@@ -1077,7 +1097,11 @@ pub async fn import_run(
         .unwrap_or_default();
     let sql = format!(
         "{} {}.{} from {file_name} ({} columns)",
-        if dry_run { "check import into" } else { "import into" },
+        if dry_run {
+            "check import into"
+        } else {
+            "import into"
+        },
         request.target.schema,
         request.target.table,
         request.mapping.iter().flatten().count(),
