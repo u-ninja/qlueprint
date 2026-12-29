@@ -477,6 +477,7 @@ fn server_request(
             ..Default::default()
         },
         password: password.into(),
+        ssh_secret: String::new(),
     };
     match engine {
         Engine::Postgres => ConnectRequest::Postgres(login),

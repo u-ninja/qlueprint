@@ -16,6 +16,7 @@ use tauri::State;
 use crate::audit::{Audit, Details, Engine, EventKind};
 use crate::db::{self, CommandError, ConnectRequest, Connections, ErrorCode, Server, ServerLogin};
 use crate::mssql::{MssqlLogin, MssqlServer};
+use crate::ssh::{SshAuth, SshTunnel};
 
 // The name from before the rename to QluePrint: saved passwords are filed under it, so it stays
 const KEYRING_SERVICE: &str = "QueryCraft";
@@ -24,7 +25,7 @@ const FILE: &str = "connections.json";
 // token can be longer: there, a longer secret continues in the entries `<id>#1`, `<id>#2`, …
 const PART_UNITS: usize = if cfg!(windows) { 1280 } else { usize::MAX };
 
-/// A `ConnectRequest` minus the password.
+/// A `ConnectRequest` minus its secrets.
 #[derive(Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SavedConfig {
@@ -39,6 +40,16 @@ pub struct SavedConnection {
     id: String,
     label: String,
     config: SavedConfig,
+}
+
+impl SavedConfig {
+    fn ssh(&self) -> Option<&SshTunnel> {
+        match self {
+            Self::Postgres(s) | Self::Mysql(s) => s.ssh.as_ref(),
+            Self::Mssql(s) => s.ssh.as_ref(),
+            Self::Sqlite { .. } => None,
+        }
+    }
 }
 
 impl SavedConnection {
@@ -67,7 +78,7 @@ fn config_details(config: &SavedConfig) -> Details {
         database: (!s.database.is_empty()).then(|| s.database.clone()),
         ..Default::default()
     };
-    match config {
+    let mut details = match config {
         SavedConfig::Postgres(s) => server(Engine::Postgres, s),
         SavedConfig::Mysql(s) => server(Engine::Mysql, s),
         SavedConfig::Mssql(s) => {
@@ -86,7 +97,12 @@ fn config_details(config: &SavedConfig) -> Details {
             target: Some(path.clone()),
             ..Default::default()
         },
+    };
+    // `via user@ssh:22` when the connection goes through an SSH tunnel
+    if let (Some(ssh), Some(target)) = (config.ssh(), details.target.as_mut()) {
+        target.push_str(&format!(" via {}", ssh.target()));
     }
+    details
 }
 
 /// A connection name as saved: trimmed, and never blank.
@@ -188,6 +204,20 @@ async fn keychain<T: Send + 'static>(
     tokio::task::spawn_blocking(move || call(&id, entry))
         .await
         .map_err(credential_failed)?
+}
+
+/// Removes a stored secret and its continuations; whether there was one.
+async fn delete_secret(id: &str) -> Result<bool, CommandError> {
+    secrets().remove(id);
+    keychain(id, |id, entry| {
+        delete_continuations(id, 1)?;
+        match entry.delete_credential() {
+            Ok(()) => Ok(true),
+            Err(keyring::Error::NoEntry) => Ok(false),
+            Err(e) => Err(credential_failed(e)),
+        }
+    })
+    .await
 }
 
 /// The connection's stored secret (password or refresh token), `None` when it has none
@@ -324,24 +354,128 @@ fn missing() -> CommandError {
     )
 }
 
-/// What gets saved from a request: its settings, and its password (empty for none or SQLite).
-fn split(request: &ConnectRequest) -> (SavedConfig, String) {
-    match request {
-        ConnectRequest::Postgres(login) => (
-            SavedConfig::Postgres(login.server.clone()),
-            login.password.clone(),
-        ),
-        ConnectRequest::Mysql(login) => (
-            SavedConfig::Mysql(login.server.clone()),
-            login.password.clone(),
-        ),
-        ConnectRequest::Mssql(login) => (
-            SavedConfig::Mssql(login.server.clone()),
-            login.password.clone(),
-        ),
-        ConnectRequest::Sqlite { path } => {
-            (SavedConfig::Sqlite { path: path.clone() }, String::new())
+/// What gets saved from a request: its settings, its password (empty for none or SQLite) and its
+/// SSH password or key passphrase (empty for none).
+fn split(request: &ConnectRequest) -> (SavedConfig, String, String) {
+    let config = match request {
+        ConnectRequest::Postgres(login) => SavedConfig::Postgres(login.server.clone()),
+        ConnectRequest::Mysql(login) => SavedConfig::Mysql(login.server.clone()),
+        ConnectRequest::Mssql(login) => SavedConfig::Mssql(login.server.clone()),
+        ConnectRequest::Sqlite { path } => SavedConfig::Sqlite { path: path.clone() },
+    };
+    let (password, ssh_secret) = request.secrets();
+    (config, password.to_owned(), ssh_secret.to_owned())
+}
+
+/// The credential store entry for a connection's SSH password or key passphrase.
+fn ssh_entry(id: &str) -> String {
+    format!("{id}#ssh")
+}
+
+/// Keeps the SSH secret of a connection that just opened: stored if the tunnel uses one, else
+/// removed (the tunnel was turned off or switched to the agent). Returns whether one was stored.
+async fn keep_ssh_secret(
+    id: &str,
+    config: &SavedConfig,
+    secret: &str,
+    had_tunnel: bool,
+) -> Result<bool, CommandError> {
+    match config.ssh() {
+        Some(ssh) if ssh.has_secret() && !secret.is_empty() => {
+            store_secret(&ssh_entry(id), secret).await?;
+            Ok(true)
         }
+        _ => {
+            if had_tunnel {
+                delete_secret(&ssh_entry(id)).await?;
+            }
+            Ok(false)
+        }
+    }
+}
+
+/// `request` with the secrets left blank filled from the credential store, as saved under `id`
+/// (whose settings were `old`). The SSH secret is reused only for the same SSH server, port, user,
+/// sign-in and key file, so a saved secret is never sent to another host.
+async fn fill_blanks(
+    id: &str,
+    old: &SavedConfig,
+    mut request: ConnectRequest,
+) -> Result<ConnectRequest, CommandError> {
+    let ssh = request.ssh().map(|(ssh, _)| ssh.clone());
+    let Some((password, ssh_secret)) = request.secrets_mut() else {
+        return Ok(request);
+    };
+    let read_password = password.is_empty();
+    if read_password && !same_tunnel(old.ssh(), ssh.as_ref()) {
+        // The saved password must not go through a different SSH server than it was saved with
+        return Err(db::invalid("Enter the password again."));
+    }
+    let mut read_ssh = false;
+    if let Some(ssh) = &ssh
+        && ssh_secret.is_empty()
+    {
+        match reuse(old, ssh) {
+            Reuse::Saved => read_ssh = true,
+            Reuse::Ask => return Err(db::invalid("Enter the SSH password again.")),
+            Reuse::Blank => {}
+        }
+    }
+    let (saved_password, saved_ssh) = tokio::try_join!(
+        async {
+            if read_password {
+                read_secret(id).await
+            } else {
+                Ok(None)
+            }
+        },
+        async {
+            if read_ssh {
+                read_secret(&ssh_entry(id)).await
+            } else {
+                Ok(None)
+            }
+        }
+    )?;
+    // No entry means it was saved without a password
+    if read_password {
+        *password = saved_password.unwrap_or_default();
+    }
+    if read_ssh {
+        *ssh_secret = saved_ssh.unwrap_or_default();
+    }
+    Ok(request)
+}
+
+/// Both without a tunnel, or the same SSH server, port, user, sign-in and key file.
+fn same_tunnel(old: Option<&SshTunnel>, new: Option<&SshTunnel>) -> bool {
+    match (old, new) {
+        (None, None) => true,
+        (Some(old), Some(new)) => old.same_login(new),
+        _ => false,
+    }
+}
+
+/// What a blank SSH secret means for a tunnel, given the saved settings.
+#[derive(Debug, PartialEq, Eq)]
+enum Reuse {
+    /// Same SSH server, port, user, sign-in and key file: use the stored secret.
+    Saved,
+    /// A password for a changed tunnel: the stored one must not go to it.
+    Ask,
+    /// Nothing to reuse (agent, or a key without a passphrase).
+    Blank,
+}
+
+fn reuse(old: &SavedConfig, ssh: &SshTunnel) -> Reuse {
+    if !ssh.has_secret() {
+        Reuse::Blank
+    } else if old.ssh().is_some_and(|saved| saved.same_login(ssh)) {
+        Reuse::Saved
+    } else if ssh.auth == SshAuth::Password {
+        Reuse::Ask
+    } else {
+        Reuse::Blank
     }
 }
 
@@ -410,7 +544,7 @@ pub(crate) async fn save_connection(
     audit: &Audit,
 ) -> Result<SavedConnection, CommandError> {
     let label = clean_label(&label)?;
-    let (config, password) = split(&request);
+    let (config, password, ssh_secret) = split(&request);
     let entry = SavedConnection {
         id: new_id(),
         label,
@@ -427,6 +561,7 @@ pub(crate) async fn save_connection(
             store_secret(&entry.id, &password).await?;
             password_stored = true;
         }
+        password_stored |= keep_ssh_secret(&entry.id, &entry.config, &ssh_secret, false).await?;
         let mut list = saved.snapshot();
         list.push(entry.clone());
         saved.replace(list)
@@ -529,12 +664,14 @@ pub(crate) async fn update(
     audit: &Audit,
 ) -> Result<SavedConnection, CommandError> {
     let label = clean_label(label)?;
-    saved.find(id).ok_or_else(missing)?;
-    let (config, password) = split(&request);
-    let request = if password.is_empty() {
-        connect_request(id, config.clone()).await?
+    let old = saved.find(id).ok_or_else(missing)?;
+    let (config, password, ssh_secret) = split(&request);
+    let request = fill_blanks(id, &old.config, request).await?;
+    // The secrets as opened (blanks filled), which is what's kept
+    let ssh_secret = if ssh_secret.is_empty() {
+        request.secrets().1.to_owned()
     } else {
-        request
+        ssh_secret
     };
     let entry = SavedConnection {
         id: id.to_owned(),
@@ -551,6 +688,8 @@ pub(crate) async fn update(
             store_secret(id, &password).await?;
             password_stored = true;
         }
+        let had_tunnel = old.config.ssh().is_some();
+        password_stored |= keep_ssh_secret(id, &entry.config, &ssh_secret, had_tunnel).await?;
         let (config, label) = (entry.config.clone(), entry.label.clone());
         saved.edit(id, |s| {
             s.config = config;
@@ -607,7 +746,7 @@ pub(crate) async fn show_all(
 ) -> Result<SavedConnection, CommandError> {
     let entry = saved.find(id).ok_or_else(missing)?;
     // An empty password makes `update` use the stored one
-    let request = with_password(showing_all(entry.config)?, String::new());
+    let request = with_password(showing_all(entry.config)?, String::new(), String::new());
     update(id, request, &entry.label, saved, connections, audit).await
 }
 
@@ -630,22 +769,24 @@ fn showing_all(mut config: SavedConfig) -> Result<SavedConfig, CommandError> {
 pub async fn test_connection(
     request: ConnectRequest,
     saved_id: Option<String>,
+    saved: State<'_, Saved>,
     audit: State<'_, Audit>,
 ) -> Result<(), CommandError> {
-    test(request, saved_id.as_deref(), &audit).await
+    test(request, saved_id.as_deref(), &saved, &audit).await
 }
 
 /// `test_connection` without Tauri's State, for tests.
 pub(crate) async fn test(
     request: ConnectRequest,
     saved_id: Option<&str>,
+    saved: &Saved,
     audit: &Audit,
 ) -> Result<(), CommandError> {
-    let (config, password) = split(&request);
+    let (config, ..) = split(&request);
     let details = config_details(&config);
-    let request = match saved_id {
-        Some(id) if password.is_empty() => connect_request(id, config).await?,
-        _ => request,
+    let request = match saved_id.and_then(|id| saved.find(id).map(|old| (id, old))) {
+        Some((id, old)) => fill_blanks(id, &old.config, request).await?,
+        None => request,
     };
     // No connection id: nothing is saved, and the pool closes right away
     let pool = open_audited(async { Ok(request) }, None, &details, audit).await?;
@@ -661,20 +802,41 @@ pub(crate) async fn test(
 
 /// A saved connection's request, with the password (if any) from the credential store.
 async fn connect_request(id: &str, config: SavedConfig) -> Result<ConnectRequest, CommandError> {
-    let password = match config {
-        SavedConfig::Sqlite { .. } => String::new(),
-        // No entry means it was saved without a password
-        _ => read_secret(id).await?.unwrap_or_default(),
-    };
-    Ok(with_password(config, password))
+    if matches!(config, SavedConfig::Sqlite { .. }) {
+        return Ok(with_password(config, String::new(), String::new()));
+    }
+    let wants_ssh = config.ssh().is_some_and(SshTunnel::has_secret);
+    // Two keychain reads, which can each wait on a prompt: together
+    let (password, ssh_secret) = tokio::try_join!(read_secret(id), async {
+        if wants_ssh {
+            read_secret(&ssh_entry(id)).await
+        } else {
+            Ok(None)
+        }
+    })?;
+    // No entry means it was saved without a password
+    let (password, ssh_secret) = (password.unwrap_or_default(), ssh_secret.unwrap_or_default());
+    Ok(with_password(config, password, ssh_secret))
 }
 
 /// The inverse of `split`.
-fn with_password(config: SavedConfig, password: String) -> ConnectRequest {
+fn with_password(config: SavedConfig, password: String, ssh_secret: String) -> ConnectRequest {
     match config {
-        SavedConfig::Postgres(server) => ConnectRequest::Postgres(ServerLogin { server, password }),
-        SavedConfig::Mysql(server) => ConnectRequest::Mysql(ServerLogin { server, password }),
-        SavedConfig::Mssql(server) => ConnectRequest::Mssql(MssqlLogin { server, password }),
+        SavedConfig::Postgres(server) => ConnectRequest::Postgres(ServerLogin {
+            server,
+            password,
+            ssh_secret,
+        }),
+        SavedConfig::Mysql(server) => ConnectRequest::Mysql(ServerLogin {
+            server,
+            password,
+            ssh_secret,
+        }),
+        SavedConfig::Mssql(server) => ConnectRequest::Mssql(MssqlLogin {
+            server,
+            password,
+            ssh_secret,
+        }),
         SavedConfig::Sqlite { path } => ConnectRequest::Sqlite { path },
     }
 }
@@ -709,16 +871,8 @@ pub(crate) async fn forget(
     audit
         .record(EventKind::ConnectionForgotten, forgotten, details.clone())
         .await;
-    secrets().remove(id);
-    let deleted = keychain(id, |id, entry| {
-        delete_continuations(id, 1)?;
-        match entry.delete_credential() {
-            Ok(()) => Ok(true),
-            Err(keyring::Error::NoEntry) => Ok(false),
-            Err(e) => Err(credential_failed(e)),
-        }
-    })
-    .await?;
+    let mut deleted = delete_secret(id).await?;
+    deleted |= delete_secret(&ssh_entry(id)).await?;
     if deleted {
         audit
             .record(EventKind::CredentialDeleted, forgotten, details.clone())
@@ -762,6 +916,163 @@ mod tests {
         assert_eq!(reloaded.len(), 1);
         assert_eq!(reloaded[0].label, "shop@localhost");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    fn tunnel(host: &str, port: u16, user: &str, auth: SshAuth, key: &str) -> SshTunnel {
+        SshTunnel {
+            host: host.into(),
+            port,
+            user: user.into(),
+            auth,
+            key_file: key.into(),
+        }
+    }
+
+    fn tunnelled(ssh: Option<SshTunnel>) -> SavedConfig {
+        SavedConfig::Postgres(Server {
+            host: "db.internal".into(),
+            port: 5432,
+            user: "app".into(),
+            ssh,
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn connections_saved_before_tunnels_still_load() {
+        let old = r#"[{"id":"a","label":"x","config":{"kind":"postgres","host":"h","port":5432,"user":"u","database":""}},
+            {"id":"b","label":"y","config":{"kind":"mssql","host":"h","port":1433,"user":"u","database":"","auth":"sql_login","encrypt":true,"trustServerCertificate":false}}]"#;
+        let list: Vec<SavedConnection> = serde_json::from_str(old).unwrap();
+        assert!(list.iter().all(|c| c.config.ssh().is_none()));
+        // And a request from the UI without the new field
+        let login: ServerLogin = serde_json::from_str(
+            r#"{"host":"h","port":1,"user":"u","database":"","password":"p"}"#,
+        )
+        .unwrap();
+        assert!(login.ssh_secret.is_empty() && login.server.ssh.is_none());
+    }
+
+    #[test]
+    fn the_saved_file_keeps_tunnel_settings_but_no_secret() {
+        let dir = std::env::temp_dir().join(format!("qc-saved-{}", new_id()));
+        let saved = Saved::load(dir.clone());
+        let ssh = tunnel(
+            "bastion",
+            22,
+            "ada",
+            SshAuth::KeyFile,
+            "/home/ada/.ssh/id_ed25519",
+        );
+        saved
+            .replace(vec![SavedConnection {
+                id: "a".into(),
+                label: "db".into(),
+                config: tunnelled(Some(ssh.clone())),
+            }])
+            .unwrap();
+        let text = fs::read_to_string(dir.join(FILE)).unwrap();
+        assert!(text.contains(r#""auth": "key_file""#) && text.contains("id_ed25519"));
+        assert!(!text.to_lowercase().contains("secret") && !text.contains("passphrase"));
+        assert_eq!(
+            Saved::load(dir.clone()).snapshot()[0].config.ssh(),
+            Some(&ssh)
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_blank_ssh_secret_is_reused_only_for_the_same_login() {
+        let saved = tunnel("bastion", 22, "ada", SshAuth::Password, "");
+        let old = tunnelled(Some(saved.clone()));
+        assert_eq!(reuse(&old, &saved), Reuse::Saved);
+        // Host compare ignores case and padding
+        assert_eq!(
+            reuse(&old, &tunnel(" BASTION ", 22, "ada", SshAuth::Password, "")),
+            Reuse::Saved
+        );
+        for changed in [
+            tunnel("other", 22, "ada", SshAuth::Password, ""),
+            tunnel("bastion", 2222, "ada", SshAuth::Password, ""),
+            tunnel("bastion", 22, "bob", SshAuth::Password, ""),
+        ] {
+            assert_eq!(reuse(&old, &changed), Reuse::Ask);
+        }
+        // Another sign-in or key file: the password isn't a passphrase, nothing carries over
+        let key = tunnel("bastion", 22, "ada", SshAuth::KeyFile, "/k1");
+        assert_eq!(reuse(&old, &key), Reuse::Blank);
+        let old_key = tunnelled(Some(key.clone()));
+        assert_eq!(reuse(&old_key, &key), Reuse::Saved);
+        assert_eq!(
+            reuse(
+                &old_key,
+                &tunnel("bastion", 22, "ada", SshAuth::KeyFile, "/k2")
+            ),
+            Reuse::Blank
+        );
+        // The agent has no secret to reuse; a tunnel that wasn't there has none either
+        assert_eq!(
+            reuse(&old, &tunnel("bastion", 22, "ada", SshAuth::Agent, "")),
+            Reuse::Blank
+        );
+        assert_eq!(reuse(&tunnelled(None), &saved), Reuse::Ask);
+    }
+
+    #[test]
+    fn a_changed_tunnel_asks_for_the_password_before_anything_is_read() {
+        let saved = tunnel("bastion", 22, "ada", SshAuth::Password, "");
+        let old = tunnelled(Some(saved));
+        let request = with_password(
+            tunnelled(Some(tunnel("evil", 22, "ada", SshAuth::Password, ""))),
+            // A typed database password, so the credential store isn't touched
+            "db-password".into(),
+            String::new(),
+        );
+        let error = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(fill_blanks("a", &old, request))
+            .err()
+            .expect("asks again");
+        assert_eq!(error.message(), "Enter the SSH password again.");
+    }
+
+    #[test]
+    fn a_blank_database_password_is_not_reused_through_a_changed_tunnel() {
+        let a = tunnel("bastion", 22, "ada", SshAuth::Agent, "");
+        let b = tunnel("other", 22, "ada", SshAuth::Agent, "");
+        assert!(same_tunnel(None, None));
+        assert!(same_tunnel(Some(&a), Some(&a)));
+        assert!(!same_tunnel(Some(&a), Some(&b)));
+        assert!(!same_tunnel(None, Some(&a)));
+        assert!(!same_tunnel(Some(&a), None));
+        // End to end: the check comes before the credential store is read
+        let run = |old: SavedConfig, new: SavedConfig| {
+            let request = with_password(new, String::new(), String::new());
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(fill_blanks("a", &old, request))
+                .err()
+                .map(|e| e.message().to_owned())
+        };
+        let message = run(tunnelled(Some(a.clone())), tunnelled(Some(b)));
+        assert_eq!(message.as_deref(), Some("Enter the password again."));
+        let message = run(tunnelled(None), tunnelled(Some(a)));
+        assert_eq!(message.as_deref(), Some("Enter the password again."));
+    }
+
+    #[test]
+    fn audit_names_the_tunnel_in_the_target() {
+        let config = tunnelled(Some(tunnel("bastion", 22, "ada", SshAuth::Agent, "")));
+        let details = config_details(&config);
+        assert_eq!(
+            details.target.as_deref(),
+            Some("app@db.internal:5432 via ada@bastion:22")
+        );
+        assert_eq!(
+            config_details(&tunnelled(None)).target.as_deref(),
+            Some("app@db.internal:5432")
+        );
     }
 
     #[test]
@@ -870,6 +1181,7 @@ mod tests {
                 ..Default::default()
             },
             password: password.into(),
+            ssh_secret: String::new(),
         });
         let result = save_connection(request, "shop".into(), &saved, &connections, &audit).await;
         assert!(result.is_err());
@@ -1051,6 +1363,7 @@ mod tests {
                 ..Default::default()
             },
             password: "kept".into(),
+            ssh_secret: String::new(),
         });
         let first = save_connection(request, "Temp".into(), &saved, &connections, &audit)
             .await
@@ -1113,6 +1426,7 @@ mod tests {
         use crate::audit::tests::{file_text, temp_dir};
         let dir = temp_dir();
         let audit = Audit::open(&dir).await;
+        let saved = Saved::load(dir.clone());
         let password = "hunter2-do-not-log";
         let request = ConnectRequest::Postgres(ServerLogin {
             server: Server {
@@ -1124,12 +1438,13 @@ mod tests {
                 ..Default::default()
             },
             password: password.into(),
+            ssh_secret: String::new(),
         });
-        assert!(test(request, None, &audit).await.is_err());
+        assert!(test(request, None, &saved, &audit).await.is_err());
         let file = dir.join("shop.db");
         fs::write(&file, b"").unwrap();
         let path = file.to_string_lossy().into_owned();
-        test(ConnectRequest::Sqlite { path }, None, &audit)
+        test(ConnectRequest::Sqlite { path }, None, &saved, &audit)
             .await
             .unwrap();
         assert!(!dir.join(FILE).exists());

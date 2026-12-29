@@ -19,8 +19,12 @@ import {
 } from '@/components/ui/menubar';
 import { Button } from '@/components/ui/button';
 import { textWidth } from '@/lib/fonts';
-import { cn } from '@/lib/utils';
+import { cn, count } from '@/lib/utils';
 import { errorMessage } from '@/stores/connections';
+import { useExport, type WholeExport } from '@/stores/export';
+import { exportKey } from '@/lib/runs';
+import { runs } from '@/stores/query';
+import type { RowFormat } from '@/bindings';
 
 /** One format the grid's rows can be saved as */
 type ExportFormat = { id: string; label: string; ext: string; text: () => string };
@@ -50,6 +54,8 @@ type Props = {
     formats: ExportFormat[];
     /** What the export covers, e.g. "1,000 loaded rows" */
     scope: string;
+    /** A table tab's: the whole table can be written straight to a file, not just the loaded rows */
+    whole?: WholeExport;
     fileName: string;
     onError: (message: string) => void;
 };
@@ -74,13 +80,25 @@ function Menu({ trigger, children }: { trigger: ReactNode; children: ReactNode }
     );
 }
 
+/** What a whole-table export can write; INSERTs go to the table it came from */
+const WHOLE_FORMATS: { format: RowFormat; ext: string; label: string }[] = [
+    { format: 'csv', ext: 'csv', label: 'CSV' },
+    { format: 'json', ext: 'json', label: 'JSON' },
+    { format: 'sql', ext: 'sql', label: 'INSERT statements' },
+];
+
 /** A button's width with its word, in the chosen font */
 const widthOf = (label: string) => Math.ceil(textWidth(`500 14px ${document.documentElement.style.getPropertyValue('--font-ui')}`, label)) + 18;
 
 /** One row: change rows, export and reload; what doesn't fit, and the rarer things, are in More */
 export function GridToolbar(props: Props) {
-    const { onInsert, onAddColumn, onDuplicate, onDelete, restore, refresh, limit, rowsPicked, formats, scope, fileName, onError } = props;
+    const { onInsert, onAddColumn, onDuplicate, onDelete, restore, refresh, limit, rowsPicked, formats, scope, whole, fileName, onError } = props;
     const { el, room, views } = useContext(ToolbarSlot);
+    const exporting = useExport((s) => (whole && s.current.key === whole.key ? s.current : null));
+    const running = useExport(() => !!whole && runs.running(exportKey(whole.key)));
+    const stopping = useExport(() => !!whole && runs.stopping(exportKey(whole.key)));
+    const startExport = useExport((s) => s.start);
+    const stopExport = useExport((s) => s.stop);
     if (!el) return null;
 
     async function exportAs(format: ExportFormat) {
@@ -92,11 +110,26 @@ export function GridToolbar(props: Props) {
         }
     }
 
-    const exportItems = formats.map((f) => (
+    const loadedItems = formats.map((f) => (
         <MenubarItem key={f.id} onSelect={() => void exportAs(f)}>
             {f.label}
         </MenubarItem>
     ));
+    const exportItems = whole ? (
+        <>
+            <MenubarLabel className="text-xs font-normal text-fg3">Loaded: {scope}</MenubarLabel>
+            {loadedItems}
+            <MenubarSeparator />
+            <MenubarLabel className="text-xs font-normal text-fg3">Every row in the table</MenubarLabel>
+            {WHOLE_FORMATS.map((f) => (
+                <MenubarItem key={f.format} disabled={running} onSelect={() => void startExport(whole, f.format, f.ext, f.label)}>
+                    {f.label}…
+                </MenubarItem>
+            ))}
+        </>
+    ) : (
+        loadedItems
+    );
     const picked = !!rowsPicked && !!(onDelete || onDuplicate);
     const remove = onDelete && {
         key: 'delete',
@@ -125,6 +158,24 @@ export function GridToolbar(props: Props) {
 
     return createPortal(
         <div role="toolbar" aria-label="Rows" className="flex items-center gap-0.5">
+            {exporting && (running || exporting.error || exporting.done || exporting.stopped) && (
+                <>
+                    <span
+                        role="status"
+                        className={cn('max-w-64 truncate px-1 text-xs whitespace-nowrap text-fg3', !running && exporting.error && 'text-danger')}
+                        title={exporting.error ?? exporting.done ?? exporting.stopped ?? undefined}
+                    >
+                        {running
+                            ? `${stopping ? 'Stopping' : 'Exporting'}: ${count(exporting.rows, 'row')} written`
+                            : (exporting.error ?? exporting.stopped ?? exporting.done)}
+                    </span>
+                    {running && (
+                        <ToolButton onClick={stopExport} disabled={stopping} aria-label="Stop the export">
+                            {stopping ? 'Stopping…' : 'Stop'}
+                        </ToolButton>
+                    )}
+                </>
+            )}
             {inline.map((a) =>
                 a.key === 'export' ? (
                     <Menu
@@ -135,7 +186,7 @@ export function GridToolbar(props: Props) {
                             </ToolButton>
                         }
                     >
-                        <MenubarLabel className="text-xs font-normal text-fg3">Export {scope}</MenubarLabel>
+                        {!whole && <MenubarLabel className="text-xs font-normal text-fg3">Export {scope}</MenubarLabel>}
                         {exportItems}
                     </Menu>
                 ) : (
@@ -175,7 +226,7 @@ export function GridToolbar(props: Props) {
                     )}
                     {exportInMore && (
                         <MenubarSub>
-                            <MenubarSubTrigger>Export {scope}</MenubarSubTrigger>
+                            <MenubarSubTrigger>{whole ? 'Export' : `Export ${scope}`}</MenubarSubTrigger>
                             <MenubarSubContent>{exportItems}</MenubarSubContent>
                         </MenubarSub>
                     )}

@@ -17,6 +17,7 @@ export const shortcutLabel = (keys: string) =>
         .join(isMac ? ' ' : ' + ');
 
 export const runShortcut = shortcutLabel('Ctrl+Enter');
+export const stopShortcut = shortcutLabel('Ctrl+.');
 export const explainShortcut = shortcutLabel('Ctrl+E');
 export const explainAnalyzeShortcut = shortcutLabel('Ctrl+Shift+E');
 export const newQueryShortcut = shortcutLabel('Ctrl+T');

@@ -16,6 +16,7 @@ import { ColumnFilterForm } from './ColumnFilterForm';
 import { GridMenu, RowMenu, openClick, short } from './GridMenu';
 import { ValuePanel } from './ValuePanel';
 import { GridToolbar, type Limit } from './GridToolbar';
+import type { WholeExport } from '@/stores/export';
 import { CellEditor, type CellField } from './CellEditor';
 import type { JsonDraft, JsonDrafts } from './JsonEditor';
 import { parseJson, type Parsed } from '@/lib/json-doc';
@@ -132,7 +133,7 @@ type Props = {
     /** Where a table tab's table lives, so its columns can be edited (staged for review) from the grid; not for a view */
     schemaTarget?: Target;
     /** The strip under the grid: reload, the row limit, and the name exports start with */
-    toolbar: { fileName: string; refresh?: { run: () => void; busy: boolean; blocked?: string }; limit?: Limit };
+    toolbar: { fileName: string; refresh?: { run: () => void; busy: boolean; blocked?: string }; limit?: Limit; whole?: WholeExport };
 };
 
 /** Virtualized, resizable, sortable, filterable grid for one result set, with find (Ctrl/Cmd+F) */
@@ -676,6 +677,7 @@ export function ResultsGrid({
                     limit={toolbar.limit}
                     fileName={toolbar.fileName}
                     scope={count(exported.length, 'row')}
+                    whole={toolbar.whole}
                     formats={[
                         { id: 'csv', label: 'CSV', ext: 'csv', text: () => rowsAsCsv(output.columns, exported) },
                         { id: 'json', label: 'JSON', ext: 'json', text: () => rowsAsJson(output.columns, exported) },

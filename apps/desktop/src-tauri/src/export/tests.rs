@@ -152,39 +152,36 @@ fn quotes_values_per_engine() {
     );
 }
 
-/// Exports `QLUEPRINT_EXPORT_ROWS` generated rows from `QLUEPRINT_PG_URL` or `QLUEPRINT_MYSQL_URL`,
-/// or SQLite. Run it at two sizes and compare the process's peak memory.
-#[tokio::test]
-#[ignore]
-async fn exports_generated_rows() {
-    let rows: u64 = std::env::var("QLUEPRINT_EXPORT_ROWS")
-        .ok()
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(1_000_000);
+/// A pool for `QLUEPRINT_EXPORT_ENGINE` (`pg`, `mysql`, `mssql`; anything else is in-memory SQLite)
+/// and a statement that produces `rows` rows of `(i, t)`.
+async fn engine(rows: u64) -> (Pool, String) {
     let engine = std::env::var("QLUEPRINT_EXPORT_ENGINE").unwrap_or_default();
     let recursive = format!(
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) SELECT i, 'row text to give it some width' AS t FROM n"
     );
-    let (pool, sql) = match engine.as_str() {
+    match engine.as_str() {
         "pg" => {
             let url = std::env::var("QLUEPRINT_PG_URL").expect("QLUEPRINT_PG_URL");
             (
                 Pool::Postgres(PgPool::connect(&url).await.unwrap()),
                 format!(
-                    "SELECT i, 'row text to give it some width' AS t FROM generate_series(1, {rows}) AS i"
+                    "SELECT i, 'row text to give it some width' AS t FROM generate_series(1, {rows}::bigint) AS i"
                 ),
             )
         }
         "mysql" => {
             let url = std::env::var("QLUEPRINT_MYSQL_URL").expect("QLUEPRINT_MYSQL_URL");
-            // The recursion limit defaults to 1000
+            // The recursion limit defaults to 1000 (MariaDB's setting has another name)
             let pool = sqlx::mysql::MySqlPoolOptions::new()
                 .after_connect(|conn, _| {
                     Box::pin(async move {
-                        sqlx::raw_sql("SET cte_max_recursion_depth = 2000000")
+                        let _ = sqlx::raw_sql("SET cte_max_recursion_depth = 4294967295")
+                            .execute(&mut *conn)
+                            .await;
+                        let _ = sqlx::raw_sql("SET max_recursive_iterations = 4294967295")
                             .execute(conn)
-                            .await
-                            .map(drop)
+                            .await;
+                        Ok(())
                     })
                 })
                 .connect(&url)
@@ -192,25 +189,116 @@ async fn exports_generated_rows() {
                 .unwrap();
             (Pool::Mysql(pool), recursive)
         }
+        "mssql" => {
+            let (server, secret) = crate::mssql::test_server();
+            let (pool, _) = crate::mssql::MssqlPool::open(&server, secret, None)
+                .await
+                .unwrap();
+            (
+                Pool::Mssql(pool),
+                format!(
+                    "WITH n AS (SELECT TOP ({rows}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns a, sys.all_columns b, sys.all_columns c) SELECT i, 'row text to give it some width' AS t FROM n"
+                ),
+            )
+        }
         _ => (memory().await, recursive),
+    }
+}
+
+/// Exports `QLUEPRINT_EXPORT_ROWS` generated rows (as `QLUEPRINT_EXPORT_FORMAT`: csv, json or sql)
+/// from the engine `engine()` names, then counts them in the file. Run it at two sizes and
+/// compare the process's peak memory.
+#[tokio::test]
+#[ignore]
+async fn exports_generated_rows() {
+    let rows: u64 = std::env::var("QLUEPRINT_EXPORT_ROWS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1_000_000);
+    let format = match std::env::var("QLUEPRINT_EXPORT_FORMAT").as_deref() {
+        Ok("json") => RowFormat::Json,
+        Ok("sql") => RowFormat::Sql,
+        _ => RowFormat::Csv,
     };
+    let (pool, sql) = engine(rows).await;
     let folder = folder("big");
-    let path = folder.join("out.csv");
+    let path = folder.join("out.txt");
     let token = CancellationToken::new();
     let started = Instant::now();
-    let done = export_from(
-        pool,
-        request(&sql, RowFormat::Csv, &path, "t"),
-        &token,
-        &|_| {},
-    )
-    .await
-    .unwrap();
+    let done = export_from(pool, request(&sql, format, &path, "t"), &token, &|_| {})
+        .await
+        .unwrap();
     println!(
         "{done} rows, {} bytes, {:?}",
         fs::metadata(&path).unwrap().len(),
         started.elapsed()
     );
     assert_eq!(done, rows);
+    assert_eq!(files(&folder), 1, "no temp file left");
+    // Count what's in the file, a line at a time
+    let prefix = match format {
+        RowFormat::Csv => "",
+        RowFormat::Json => "  {",
+        RowFormat::Sql => "  (",
+    };
+    let mut counted = 0u64;
+    let mut last = String::new();
+    for line in std::io::BufRead::lines(io::BufReader::new(File::open(&path).unwrap())) {
+        let line = line.unwrap();
+        if line.starts_with(prefix) && !line.is_empty() {
+            counted += 1;
+            last = line;
+        }
+    }
+    // CSV's header is a line too
+    let expected = rows + u64::from(matches!(format, RowFormat::Csv));
+    assert_eq!(counted, expected, "rows in the file");
+    println!("last row line: {last}");
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Stops an export of far more rows than it will ever write: it must end soon, as stopped, and
+/// leave the old file and no temp file. Same env as `exports_generated_rows`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn stops_a_generated_export() {
+    let (pool, sql) = engine(4_000_000_000).await;
+    // FROM generate_series and a recursive CTE are built in full before the first row is sent;
+    // these start sending at once (SQL Server's and SQLite's already do)
+    let sql = match &pool {
+        Pool::Postgres(_) => "SELECT generate_series(1, 4000000000::bigint) AS i, 'x' AS t".into(),
+        Pool::Mysql(_) => "SELECT a.ordinal_position AS i, 'x' AS t FROM information_schema.columns a, information_schema.columns b, information_schema.columns c".into(),
+        _ => sql,
+    };
+    let folder = folder("stop-live");
+    let path = folder.join("out.csv");
+    fs::write(&path, "old").unwrap();
+    let token = CancellationToken::new();
+    let reported = AtomicU64::new(0);
+    let progress = |rows| reported.store(rows, Ordering::Relaxed);
+    let cancel = async {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        token.cancel();
+    };
+    let work = export_from(
+        pool,
+        request(&sql, RowFormat::Csv, &path, "t"),
+        &token,
+        &progress,
+    );
+    let started = Instant::now();
+    let (result, ()) = tokio::join!(work, cancel);
+    let after = started.elapsed().saturating_sub(Duration::from_secs(2));
+    println!(
+        "stopped {} ms after the cancel, {} rows had been written",
+        after.as_millis(),
+        reported.load(Ordering::Relaxed)
+    );
+    assert_eq!(result.unwrap_err().message(), "Stopped by the user.");
+    // `cancel::watched` ends the row stream as soon as the token trips (measured under 10 ms on
+    // every engine, debug build), so the same 1 s bound as a query is generous
+    assert!(after < Duration::from_secs(1), "{after:?}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+    assert_eq!(files(&folder), 1, "no temp file left");
     fs::remove_dir_all(folder).unwrap();
 }

@@ -51,6 +51,13 @@ tauri-plugin-process = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-autostart = "2"
+# SSH tunnels (docs/plans/ssh-tunnels.md §1): pinned, `ring` backend like sqlx, no SHA-1 or compression extras
+russh = { version = "=0.67.1", default-features = false, features = ["ring", "cipher-aes-gcm", "cipher-aes-ctr", "kex-mlkem", "key-rsa", "key-ecdsa", "key-encryption"] }
+# The patched copies in vendor/ (see [patch.crates-io]), named here for their `Dialer`
+sqlx-postgres = "0.9.0"
+sqlx-mysql = "0.9.0"
+# HMAC-SHA1 to match hashed names in known_hosts; already in the tree through rustls
+ring = "0.17"
 # Installed font names for Settings (MIT, no network); reads the system and per-user folders
 fontdb = "0.24"
 
@@ -64,6 +71,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 
 [patch.crates-io]
 tiberius = { path = "vendor/tiberius" }
+# sqlx 0.9.0 plus an optional `dialer` that supplies the socket, so a database can be reached through an
+# SSH tunnel while the TLS name stays the real host. See vendor/sqlx-postgres/QLUEPRINT_PATCH.md
+sqlx-postgres = { path = "vendor/sqlx-postgres" }
+sqlx-mysql = { path = "vendor/sqlx-mysql" }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

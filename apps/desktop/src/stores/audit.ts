@@ -24,6 +24,7 @@ export const eventLabel: Record<EventKind, string> = {
     local_data_deleted: 'Local data deleted',
     sample_data_loaded: 'Sample data loaded',
     native_install_run: 'Native install run',
+    ssh_host_trusted: 'SSH server trusted',
 };
 
 /** An entry failed when it carries an error: a failed connect or query */

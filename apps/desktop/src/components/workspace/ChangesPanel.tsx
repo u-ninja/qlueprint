@@ -1,5 +1,5 @@
 import { memo, useDeferredValue, useId, useMemo, useRef, useState } from 'react';
-import { CheckIcon, ExpandIcon, ProblemIcon, NullIcon, EditIcon, SearchIcon, UndoIcon, CloseIcon } from '@/lib/icons';
+import { CheckIcon, ExpandIcon, ProblemIcon, NullIcon, EditIcon, SearchIcon, UndoIcon, CloseIcon, SqlIcon } from '@/lib/icons';
 import { useShallow } from 'zustand/react/shallow';
 import {
     AlertDialog,
@@ -15,8 +15,9 @@ import {
 import { Button, iconButton } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { EngineLogo } from '@/components/shell/engine-logos';
-import { useConnections } from '@/stores/connections';
-import { editCount, totalEdits, useQuery, type RowEdit, type TableTab } from '@/stores/query';
+import { useConnections, type Connection } from '@/stores/connections';
+import { editCount, editPlan, totalEdits, useQuery, type RowEdit, type TableTab } from '@/stores/query';
+import { SqlPreview, type SqlItem } from './SqlPreview';
 import { useUi } from '@/stores/ui';
 import { pendingTargets, useSchemaEdit } from '@/stores/schema-edit';
 import { cellText } from '@/lib/cell-field';
@@ -48,6 +49,17 @@ function showTab(id: string, cell?: Cell) {
     // The audit log takes the workspace's place
     const ui = useUi.getState();
     if (ui.view === 'audit') ui.setView('workspace');
+}
+
+/** The SQL Save will run for `rows` (a row's key and edit), each with where to find it in the grid. Built when the preview opens */
+function previewItems(tab: TableTab, kind: Connection['kind'], rows: [string, RowEdit][]): SqlItem[] {
+    const columns = tab.outcome?.ok ? tab.outcome.output.columns : [];
+    const keys = new Map(rows.map(([key, row]) => [row, key]));
+    return editPlan(kind, tab.schema, tab.table, columns, [...keys.keys()]).map(({ row, sql }) => ({
+        sql,
+        // A deleted row has no changed cell to land on
+        show: () => showTab(tab.id, { row: keys.get(row)!, column: row.op === 'delete' ? '' : (Object.keys(row.changes)[0] ?? '') }),
+    }));
 }
 
 /** A cell value as the grid shows it: NULL is a marker, not text */
@@ -266,6 +278,7 @@ function ChangeLine({
 /** One row's changes, under its primary key. Unchanged rows keep their objects, so memo skips them */
 const RowCard = memo(function RowCard({
     tabId,
+    kind,
     rowKey,
     row,
     only,
@@ -274,6 +287,8 @@ const RowCard = memo(function RowCard({
     still,
 }: {
     tabId: string;
+    /** The connection's engine, when it's open: without it there is no SQL to show */
+    kind: Connection['kind'] | undefined;
     rowKey: string;
     row: RowEdit;
     /** The columns a filter matched; all of them when undefined */
@@ -302,13 +317,32 @@ const RowCard = memo(function RowCard({
                 >
                     {key}
                 </button>
+                {kind && (
+                    <SqlPreview
+                        trigger={
+                            <button
+                                type="button"
+                                aria-label={`View the SQL for ${key}`}
+                                title="View the SQL"
+                                className={cn(iconButton, 'ml-auto', reveal)}
+                            >
+                                <SqlIcon className="size-3.5" aria-hidden />
+                            </button>
+                        }
+                        build={() => {
+                            // Read when it opens, so the row card's props stay what memo compares
+                            const tab = useQuery.getState().tables.find((t) => t.id === tabId);
+                            return tab ? previewItems(tab, kind, [[rowKey, row]]) : [];
+                        }}
+                    />
+                )}
                 <button
                     type="button"
                     disabled={disabled}
                     onClick={revertRow}
                     aria-label={`Revert every change to ${key}`}
                     title="Revert this row"
-                    className={cn(iconButton, 'ml-auto disabled:opacity-40')}
+                    className={cn(iconButton, kind ? 'disabled:opacity-40' : 'ml-auto disabled:opacity-40')}
                 >
                     <UndoIcon className="size-3.5" aria-hidden />
                 </button>
@@ -384,6 +418,16 @@ function TableChanges({ tab, shown, busy, filtering }: { tab: TableTab; shown: S
                         <span className="block truncate text-xs text-fg3">{where}</span>
                     </span>
                 </button>
+                {connection && (
+                    <SqlPreview
+                        trigger={
+                            <Button variant="ghost" aria-label={`View the SQL Save will run for ${tab.table}`}>
+                                View SQL
+                            </Button>
+                        }
+                        build={() => previewItems(tab, connection.kind, Object.entries(tab.edits))}
+                    />
+                )}
                 <DiscardButton
                     label="Discard"
                     title={`Discard ${count(n, 'change')} to ${tab.table}?`}
@@ -418,6 +462,7 @@ function TableChanges({ tab, shown, busy, filtering }: { tab: TableTab; shown: S
                         <RowCard
                             key={key}
                             tabId={tab.id}
+                            kind={connection?.kind}
                             rowKey={key}
                             row={row}
                             only={only}

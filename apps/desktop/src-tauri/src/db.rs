@@ -20,6 +20,7 @@ use crate::audit::{Audit, EventKind};
 use crate::cancel::Runs;
 use crate::mssql::{self, MssqlLogin, MssqlPool};
 use crate::saved::Saved;
+use crate::ssh::{HostKeyInfo, SshTunnel, Tunnel};
 
 // Fail fast on an unreachable host instead of sqlx's 30s default.
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -265,6 +266,10 @@ pub struct Server {
     /// A CA certificate (PEM file) for verify-ca and verify-full. Empty: the bundled public CAs.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub ssl_ca: String,
+    /// Reach the server through an SSH server. Missing means no tunnel, so connections saved
+    /// before tunnels existed still load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<SshTunnel>,
 }
 
 #[derive(Deserialize, Type)]
@@ -272,6 +277,10 @@ pub struct ServerLogin {
     #[serde(flatten)]
     pub server: Server,
     pub password: String,
+    /// The SSH password or key passphrase; empty for none or an agent. Kept in the credential
+    /// store as `<id>#ssh`, never in the saved file.
+    #[serde(default, rename = "sshSecret")]
+    pub ssh_secret: String,
 }
 
 #[derive(Deserialize, Type)]
@@ -281,6 +290,35 @@ pub enum ConnectRequest {
     Mysql(ServerLogin),
     Mssql(MssqlLogin),
     Sqlite { path: String },
+}
+
+impl ConnectRequest {
+    /// The SSH tunnel and its secret, when the request goes through one.
+    pub(crate) fn ssh(&self) -> Option<(&SshTunnel, &str)> {
+        let (ssh, secret) = match self {
+            Self::Postgres(l) | Self::Mysql(l) => (l.server.ssh.as_ref(), &l.ssh_secret),
+            Self::Mssql(l) => (l.server.ssh.as_ref(), &l.ssh_secret),
+            Self::Sqlite { .. } => return None,
+        };
+        ssh.map(|ssh| (ssh, secret.as_str()))
+    }
+
+    /// The password and the SSH secret, both empty for SQLite.
+    pub(crate) fn secrets(&self) -> (&str, &str) {
+        match self {
+            Self::Postgres(l) | Self::Mysql(l) => (&l.password, &l.ssh_secret),
+            Self::Mssql(l) => (&l.password, &l.ssh_secret),
+            Self::Sqlite { .. } => ("", ""),
+        }
+    }
+
+    pub(crate) fn secrets_mut(&mut self) -> Option<(&mut String, &mut String)> {
+        match self {
+            Self::Postgres(l) | Self::Mysql(l) => Some((&mut l.password, &mut l.ssh_secret)),
+            Self::Mssql(l) => Some((&mut l.password, &mut l.ssh_secret)),
+            Self::Sqlite { .. } => None,
+        }
+    }
 }
 
 // Every pool type is an Arc inside, so cloning one out of the map is O(1).
@@ -316,6 +354,8 @@ pub(crate) struct Open {
     /// Postgres and SQL Server pools for those other databases, opened on first use. Shared by
     /// every clone.
     others: Arc<Mutex<HashMap<String, Pool>>>,
+    /// The SSH session every pool of this connection goes through, if it has one.
+    tunnel: Option<Arc<Tunnel>>,
 }
 
 impl Open {
@@ -331,6 +371,7 @@ impl Open {
             show_all,
             pg_options,
             others: Arc::default(),
+            tunnel: None,
         }
     }
 
@@ -426,6 +467,10 @@ impl Open {
             pool.close().await;
         }
         self.pool.close().await;
+        // After the pools: closing the tunnel first would cut their in-flight queries
+        if let Some(tunnel) = &self.tunnel {
+            tunnel.close().await;
+        }
     }
 }
 
@@ -529,11 +574,22 @@ impl From<(String, String, String, String)> for ColumnInfo {
 
 /// Typed error for the UI: a stable `code` to branch on and a message safe to show.
 /// sqlx's messages never include the password or a connection string.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Type)]
 pub struct CommandError {
     code: ErrorCode,
     message: String,
+    /// With `ssh_host_key_unknown`: the key to show the user before trusting it.
+    #[serde(rename = "hostKey", skip_serializing_if = "Option::is_none")]
+    pub(crate) host_key: Option<HostKeyInfo>,
 }
+
+impl std::fmt::Display for CommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for CommandError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -577,6 +633,12 @@ pub enum ErrorCode {
     ProvisionFailed,
     /// Listing the installed fonts failed.
     FontsFailed,
+    /// The SSH tunnel couldn't be set up: unreachable, signed in refused, forwarding off.
+    SshFailed,
+    /// The SSH server's key isn't recorded yet; the error carries it as `hostKey`.
+    SshHostKeyUnknown,
+    /// The SSH server's key differs from the recorded one, or is revoked. Never offered to trust.
+    SshHostKeyChanged,
 }
 
 impl CommandError {
@@ -584,7 +646,20 @@ impl CommandError {
         Self {
             code,
             message: message.into(),
+            host_key: None,
         }
+    }
+
+    pub(crate) fn with_host_key(self, host_key: HostKeyInfo) -> Self {
+        Self {
+            host_key: Some(host_key),
+            ..self
+        }
+    }
+
+    /// The tunnel's error inside an `io::Error` (`Tunnel::dial` wraps it), however deep.
+    pub(crate) fn from_io(e: &std::io::Error) -> Option<Self> {
+        e.get_ref()?.downcast_ref::<Self>().cloned()
     }
 
     pub(crate) fn message(&self) -> &str {
@@ -599,6 +674,9 @@ impl CommandError {
 /// What the server said, with Postgres' detail and hint. sqlx's own text for a Postgres error ends
 /// in "at line N", a line of the server's C source that reads like a line of the query.
 fn describe(e: &sqlx::Error) -> String {
+    if let Some(tunnel) = tunnel_error(e) {
+        return tunnel.message;
+    }
     let sqlx::Error::Database(db) = e else {
         return e.to_string();
     };
@@ -612,7 +690,18 @@ fn describe(e: &sqlx::Error) -> String {
     text
 }
 
+/// What the SSH tunnel said when it failed to hand sqlx a stream.
+fn tunnel_error(e: &sqlx::Error) -> Option<CommandError> {
+    match e {
+        sqlx::Error::Io(io) => CommandError::from_io(io),
+        _ => None,
+    }
+}
+
 pub(crate) fn connect_failed(e: sqlx::Error) -> CommandError {
+    if let Some(tunnel) = tunnel_error(&e) {
+        return tunnel;
+    }
     // 28P01/28000: Postgres authentication failed; 1045/1698: MySQL access denied
     if let sqlx::Error::Database(db) = &e
         && matches!(
@@ -682,11 +771,50 @@ fn require_server(server: &Server) -> Result<(), CommandError> {
     require(&server.user, "User")
 }
 
-/// Opens a pool for the request. Doesn't register it; see `Connections::insert`.
+/// Opens a pool for the request, through its SSH tunnel if it has one. Doesn't register it; see
+/// `Connections::insert`. A failure leaves no tunnel running.
 pub(crate) async fn open(request: ConnectRequest) -> Result<Open, CommandError> {
+    let tunnel = open_tunnel(&request).await?;
+    match open_through(request, tunnel.clone()).await {
+        Ok(mut open) => {
+            open.tunnel = tunnel;
+            Ok(open)
+        }
+        Err(e) => {
+            if let Some(tunnel) = tunnel {
+                tunnel.close().await;
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The SSH session for a request that asks for one.
+async fn open_tunnel(request: &ConnectRequest) -> Result<Option<Arc<Tunnel>>, CommandError> {
+    let Some((ssh, secret)) = request.ssh() else {
+        return Ok(None);
+    };
+    if let ConnectRequest::Mssql(l) = request
+        && !l.server.instance.trim().is_empty()
+        && l.server.port == mssql::DEFAULT_PORT
+    {
+        // The instance's port is found over UDP, which a tunnel can't carry
+        return Err(invalid(
+            "A named instance can’t be looked up through an SSH tunnel. Enter the instance’s port.",
+        ));
+    }
+    Ok(Some(Tunnel::open(ssh, secret).await?))
+}
+
+async fn open_through(
+    request: ConnectRequest,
+    tunnel: Option<Arc<Tunnel>>,
+) -> Result<Open, CommandError> {
     // connect_with opens one connection up front, so bad credentials fail here, not on first use.
     let open = match request {
-        ConnectRequest::Postgres(ServerLogin { server, password }) => {
+        ConnectRequest::Postgres(ServerLogin {
+            server, password, ..
+        }) => {
             require_server(&server)?;
             let mut options = PgConnectOptions::new()
                 .host(&server.host)
@@ -695,6 +823,9 @@ pub(crate) async fn open(request: ConnectRequest) -> Result<Open, CommandError> 
                 .password(&password)
                 .application_name("QluePrint")
                 .ssl_mode(server.ssl_mode.postgres());
+            if let Some(tunnel) = &tunnel {
+                options = options.dialer(tunnel.pg_dialer());
+            }
             if !server.ssl_ca.is_empty() {
                 options = options.ssl_root_cert(&server.ssl_ca);
             }
@@ -723,13 +854,18 @@ pub(crate) async fn open(request: ConnectRequest) -> Result<Open, CommandError> 
                 show_all.then_some(options),
             )
         }
-        ConnectRequest::Mysql(ServerLogin { server, password }) => {
+        ConnectRequest::Mysql(ServerLogin {
+            server, password, ..
+        }) => {
             require_server(&server)?;
             let mut options = MySqlConnectOptions::new()
                 .host(&server.host)
                 .port(server.port)
                 .username(&server.user)
                 .ssl_mode(server.ssl_mode.mysql());
+            if let Some(tunnel) = &tunnel {
+                options = options.dialer(tunnel.mysql_dialer());
+            }
             // An empty password is no password: sqlx would send a scrambled empty string, which
             // MariaDB rejects as "using password: YES"
             if !password.is_empty() {
@@ -749,13 +885,15 @@ pub(crate) async fn open(request: ConnectRequest) -> Result<Open, CommandError> 
             let show_all = server.show_all_databases;
             Open::new(Pool::Mysql(pool), server.database, show_all, None)
         }
-        ConnectRequest::Mssql(MssqlLogin { server, password }) => {
+        ConnectRequest::Mssql(MssqlLogin {
+            server, password, ..
+        }) => {
             require(&server.host, "Host")?;
             if server.auth.needs_user() {
                 require(&server.user, "User")?;
             }
             // The first connection is opened directly, so its error is the real one
-            let (pool, database) = MssqlPool::open(&server, password).await?;
+            let (pool, database) = MssqlPool::open(&server, password, tunnel).await?;
             Open::new(Pool::Mssql(pool), database, server.show_all_databases, None)
         }
         ConnectRequest::Sqlite { path } => {

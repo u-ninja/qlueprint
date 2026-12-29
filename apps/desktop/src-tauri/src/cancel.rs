@@ -14,6 +14,8 @@ use std::pin::Pin;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
+use futures_util::stream::{self, BoxStream, Stream, StreamExt as _};
+
 use sqlx::mysql::{MySql, MySqlConnection, MySqlPool};
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::{PgConnection, PgPool, Postgres};
@@ -146,11 +148,11 @@ pub(crate) async fn unless_stopped<F: Future>(
 pub(crate) type Kill = Pin<Box<dyn Future<Output = Infallible> + Send>>;
 
 /// A statement as it ended: its result (`None`: no answer within `GRACE` of the cancel), and
-/// whether a stop was attempted.
+/// whether its connection must be closed instead of pooled.
 pub(crate) struct Ran<T> {
     result: Option<Result<T, CommandError>>,
-    /// A kill may have been sent
-    pub(crate) stop_sent: bool,
+    /// A kill may have been sent, or rows are left unread on it
+    pub(crate) discard: bool,
     cancelled: bool,
 }
 
@@ -180,10 +182,11 @@ pub(crate) async fn supervise<T>(
     let mut work = std::pin::pin!(work);
     tokio::select! {
         biased;
-        // SQLite's interrupt can end the work before the cancel is seen here
+        // SQLite's interrupt can end the work before the cancel is seen here. Work that gave up
+        // on the cancel (`watched`) leaves rows on the wire: its connection is closed
         result = &mut work => return Ran {
+            discard: result.is_err() && token.is_cancelled(),
             result: Some(result),
-            stop_sent: false,
             cancelled: token.is_cancelled(),
         },
         () = token.cancelled() => {}
@@ -197,9 +200,38 @@ pub(crate) async fn supervise<T>(
     };
     Ran {
         result: tokio::time::timeout(GRACE, stopping).await.ok(),
-        stop_sent: true,
+        discard: true,
         cancelled: true,
     }
+}
+
+/// `rows`, ending in an error as soon as the token trips. Rows the driver already buffered never
+/// make a read wait, so `supervise` alone would not see a stop until they were all consumed; this
+/// looks at the token before every row, and gives the runtime a turn every 1,024. Whoever drives
+/// it must `release` the connection with `discard` (`Ran` does that for a failure after a cancel),
+/// since the rest of the rows are still on its wire.
+pub(crate) fn watched<'a, T: Send + 'a>(
+    rows: impl Stream<Item = Result<T, sqlx::Error>> + Send + Unpin + 'a,
+    token: &'a CancellationToken,
+) -> BoxStream<'a, Result<T, sqlx::Error>> {
+    stream::unfold(
+        (rows, 0u32, false),
+        move |(mut rows, pulled, over)| async move {
+            if over {
+                return None;
+            }
+            if token.is_cancelled() {
+                let stop = sqlx::Error::Protocol(stopped().message().to_owned());
+                return Some((Err(stop), (rows, pulled, true)));
+            }
+            if pulled % 1024 == 1023 {
+                tokio::task::yield_now().await;
+            }
+            let item = rows.next().await?;
+            Some((item, (rows, pulled.wrapping_add(1), false)))
+        },
+    )
+    .boxed()
 }
 
 /// One pooled connection for the statement, and how to stop what runs on it.
@@ -282,8 +314,8 @@ pub(crate) async fn sqlite(
 }
 
 /// Back to the pool, or closed when a kill was aimed at it.
-pub(crate) fn release<DB: sqlx::Database>(conn: PoolConnection<DB>, stop_sent: bool) {
-    if stop_sent {
+pub(crate) fn release<DB: sqlx::Database>(conn: PoolConnection<DB>, discard: bool) {
+    if discard {
         drop(conn.detach());
     }
 }

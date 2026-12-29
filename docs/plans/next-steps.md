@@ -35,8 +35,9 @@ The owner approved this order: finish the missing basics, then the website, then
 - [x] The owner approved [ssh-tunnels.md](ssh-tunnels.md), with yes to all three decisions.
 - [ ] `torry` builds it, then `lena` checks it.
 
-### CSV import: not started
+### CSV import: design approved
 
+- [x] The owner approved [csv-import.md](csv-import.md), with yes to all six decisions.
 - [ ] Pick a file, match its columns to the table's, see the first rows and any problems, then import all or nothing. Must handle quotes, NULL, other separators and big files.
 
 ## 2. Website

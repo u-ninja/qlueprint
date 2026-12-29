@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { CommandError, Discovery, DockerStatus, LocalLogin, LocalTarget, Os, Provider, Template } from '@/bindings';
-import { commands } from '@/bindings';
+import { connecting } from '@/stores/ssh-trust';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Group, GroupRow } from '@/components/ui/group';
@@ -147,7 +147,7 @@ function Existing(props: {
         setPending(true);
         setError('');
         try {
-            await openConnection(await commands.connectLocalDatabase(target, credentials));
+            await openConnection(await connecting.connectLocalDatabase(target, credentials));
             setCreateOpen(false);
         } catch (err) {
             setError(errorMessage(err));

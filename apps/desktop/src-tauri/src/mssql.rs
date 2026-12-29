@@ -26,6 +26,7 @@ use crate::cancel::{stopped, unless_stopped};
 use crate::db::{CONNECT_TIMEOUT, CommandError, ErrorCode, MAX_CONNECTIONS, unreachable};
 use crate::entra::TokenSource;
 use crate::query::{ColumnKind, QueryOutput, ResultColumn, hex_text};
+use crate::ssh::{SshTunnel, Tunnel};
 
 /// How a SQL Server connection signs in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -82,6 +83,9 @@ pub struct MssqlServer {
     /// See `db::Server::show_all_databases`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub show_all_databases: bool,
+    /// Reach the server through an SSH server; see `db::Server::ssh`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<SshTunnel>,
 }
 
 impl MssqlServer {
@@ -100,7 +104,13 @@ pub struct MssqlLogin {
     pub server: MssqlServer,
     /// The password for a SQL login or Entra password; empty otherwise.
     pub password: String,
+    /// The SSH password or key passphrase; see `db::ServerLogin::ssh_secret`.
+    #[serde(default, rename = "sshSecret")]
+    pub ssh_secret: String,
 }
+
+/// SQL Server's default port; a named instance on it is looked up through the SQL Server Browser.
+pub(crate) const DEFAULT_PORT: u16 = 1433;
 
 type Tds = Client<Compat<TcpStream>>;
 
@@ -117,17 +127,19 @@ enum Login {
 struct Connector {
     config: Config,
     login: Login,
+    /// Dials the server through SSH instead of directly.
+    tunnel: Option<Arc<Tunnel>>,
 }
 
 impl Connector {
-    fn new(server: &MssqlServer, secret: String) -> Self {
+    fn new(server: &MssqlServer, secret: String, tunnel: Option<Arc<Tunnel>>) -> Self {
         let mut config = Config::new();
         let (host, port) = address(&server.host, server.port);
         config.host(host);
         // As in ADO.NET: a named instance on the default port is looked up through the SQL Server
         // Browser (UDP 1434); any other port is the instance's own and is used directly
         let instance = server.instance.trim();
-        if instance.is_empty() || port != 1433 {
+        if instance.is_empty() || port != DEFAULT_PORT {
             config.port(port);
         } else {
             config.instance_name(instance);
@@ -151,7 +163,11 @@ impl Connector {
                 password: secret,
             },
         };
-        Self { config, login }
+        Self {
+            config,
+            login,
+            tunnel,
+        }
     }
 
     async fn connect(&self, database: &str) -> Result<Tds, CommandError> {
@@ -161,7 +177,7 @@ impl Connector {
         }
         if let Login::Entra(source) = &self.login
             && source.discovers()
-            && let Some(client) = discover(source, config.clone()).await?
+            && let Some(client) = discover(source, config.clone(), self.tunnel.as_ref()).await?
         {
             return Ok(client);
         }
@@ -170,7 +186,7 @@ impl Connector {
             Login::Sql { user, password } => AuthMethod::sql_server(user, password),
             Login::Entra(source) => AuthMethod::aad_token(source.token().await?),
         });
-        connect(config).await
+        connect(config, self.tunnel.as_ref()).await
     }
 }
 
@@ -181,6 +197,7 @@ impl Connector {
 async fn discover(
     source: &Arc<TokenSource>,
     mut config: Config,
+    tunnel: Option<&Arc<Tunnel>>,
 ) -> Result<Option<Tds>, CommandError> {
     let needs_browser = Arc::new(AtomicBool::new(false));
     let (callback_source, flag) = (source.clone(), needs_browser.clone());
@@ -206,7 +223,7 @@ async fn discover(
             }
         })
     }));
-    match connect(config).await {
+    match connect(config, tunnel).await {
         Ok(client) => Ok(Some(client)),
         Err(_) if needs_browser.load(Ordering::Relaxed) => Ok(None),
         Err(e) => Err(e),
@@ -215,9 +232,9 @@ async fn discover(
 
 /// Azure SQL's gateway may redirect the login to the node that holds the database: follow it once.
 /// Gives up after `CONNECT_TIMEOUT`.
-async fn connect(config: Config) -> Result<Tds, CommandError> {
+async fn connect(config: Config, tunnel: Option<&Arc<Tunnel>>) -> Result<Tds, CommandError> {
     let host = config.get_addr();
-    tokio::time::timeout(CONNECT_TIMEOUT, connect_routed(config))
+    tokio::time::timeout(CONNECT_TIMEOUT, connect_routed(config, tunnel))
         .await
         .map_err(|_| unreachable(&host))?
 }
@@ -257,15 +274,28 @@ fn lookup_failed(e: tiberius::error::Error, host: &str, routed: bool) -> Command
     CommandError::new(ErrorCode::ConnectFailed, message)
 }
 
-async fn connect_routed(mut config: Config) -> Result<Tds, CommandError> {
+async fn connect_routed(
+    mut config: Config,
+    tunnel: Option<&Arc<Tunnel>>,
+) -> Result<Tds, CommandError> {
     for routed in [false, true] {
-        let tcp = TcpStream::connect_named(&config).await.map_err(|e| {
-            lookup_failed(
-                e,
-                config.get_addr().rsplit_once(':').map_or("", |(h, _)| h),
-                routed,
-            )
-        })?;
+        let addr = config.get_addr();
+        let (host, port) = addr
+            .rsplit_once(':')
+            .map_or((addr.as_str(), DEFAULT_PORT), |(h, p)| {
+                (h, p.parse().unwrap_or(DEFAULT_PORT))
+            });
+        let tcp = match tunnel {
+            // Through SSH, the host and port are as the SSH server sees them. After a redirect
+            // that is the new host, and the certificate is checked against its name
+            Some(tunnel) => tunnel
+                .dial(host, port)
+                .await
+                .map_err(|e| CommandError::from_io(&e).unwrap_or_else(|| unreachable(&addr)))?,
+            None => TcpStream::connect_named(&config)
+                .await
+                .map_err(|e| lookup_failed(e, host, routed))?,
+        };
         let _ = tcp.set_nodelay(true);
         match Client::connect(config.clone(), tcp.compat_write()).await {
             Ok(client) => return Ok(client),
@@ -405,8 +435,9 @@ impl MssqlPool {
     pub(crate) async fn open(
         server: &MssqlServer,
         secret: String,
+        tunnel: Option<Arc<Tunnel>>,
     ) -> Result<(Self, String), CommandError> {
-        let connector = Arc::new(Connector::new(server, secret));
+        let connector = Arc::new(Connector::new(server, secret, tunnel));
         let mut client = connector.connect(server.database.trim()).await?;
         let database = async {
             client
@@ -894,6 +925,33 @@ fn datetime2(v: &tiberius::time::DateTime2, offset_minutes: i64) -> String {
     text
 }
 
+/// A SQL login to the server the ignored tests use: `QLUEPRINT_MSSQL_PORT` (default 1433) on
+/// localhost, user `sa`, password `QLUEPRINT_MSSQL_PASSWORD`.
+#[cfg(test)]
+pub(crate) fn test_server() -> (MssqlServer, String) {
+    let server = MssqlServer {
+        host: "localhost".into(),
+        port: std::env::var("QLUEPRINT_MSSQL_PORT")
+            .ok()
+            .and_then(|port| port.parse().ok())
+            .unwrap_or(1433),
+        instance: String::new(),
+        user: "sa".into(),
+        database: String::new(),
+        auth: MssqlAuth::SqlLogin,
+        encrypt: true,
+        trust_server_certificate: true,
+        tenant_id: String::new(),
+        client_id: String::new(),
+        show_all_databases: false,
+        ssh: None,
+    };
+    (
+        server,
+        std::env::var("QLUEPRINT_MSSQL_PASSWORD").expect("QLUEPRINT_MSSQL_PASSWORD"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -920,7 +978,7 @@ mod tests {
         // .invalid never resolves (RFC 2606), so this is the real lookup error on this OS
         let mut config = Config::new();
         config.host("qlueprint-test.invalid");
-        let Err(e) = connect_routed(config).await else {
+        let Err(e) = connect_routed(config, None).await else {
             panic!("connected")
         };
         assert!(
@@ -1054,7 +1112,7 @@ mod tests {
     async fn runs_batches_against_sql_server() {
         let url = std::env::var("QLUEPRINT_MSSQL_URL").expect("QLUEPRINT_MSSQL_URL");
         let config = Config::from_ado_string(&url).unwrap();
-        let mut client = connect(config).await.unwrap();
+        let mut client = connect(config, None).await.unwrap();
         let out = run_batches(
             &mut client,
             "CREATE TABLE #t (id int PRIMARY KEY, d decimal(10,2), at datetime2(3), u uniqueidentifier, b varbinary(4));
@@ -1093,6 +1151,60 @@ mod tests {
             1
         );
         assert!(run_batches(&mut client, "SELEC 1", MAX_KEEP).await.is_err());
+    }
+
+    /// Env as `test_server`. Stopping closes the connection; the statement must be gone from the
+    /// server, and a cancel after the run finished must change nothing.
+    #[tokio::test]
+    #[ignore]
+    async fn stops_sql_server_statements() {
+        let (server, secret) = test_server();
+        let (pool, _) = MssqlPool::open(&server, secret, None).await.unwrap();
+        let watch = pool.get().await.unwrap();
+        drop(watch);
+        let mut other = {
+            let (s, p) = test_server();
+            Connector::new(&s, p, None).connect("").await.unwrap()
+        };
+        for sql in [
+            "WAITFOR DELAY '00:01:00' /* stop_me */",
+            "SELECT count_big(*) FROM sys.all_columns a, sys.all_columns b, sys.all_columns c /* stop_me */",
+            "SELECT 1; WAITFOR DELAY '00:01:00'; SELECT 2 /* stop_me */",
+        ] {
+            let token = CancellationToken::new();
+            let started = std::time::Instant::now();
+            let cancel = async {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                token.cancel();
+            };
+            let (result, ()) = tokio::join!(run(&pool, sql, 1000, false, &token), cancel);
+            assert_eq!(result.unwrap_err().message(), "Stopped by the user.");
+            let elapsed = started.elapsed();
+            println!("stopped {} ms after the cancel", elapsed.as_millis() - 500);
+            assert!(elapsed.as_secs_f32() < 2.5, "{elapsed:?}");
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let left = other
+                .simple_query(
+                    "SELECT count(*) FROM sys.dm_exec_requests r \
+                     CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t \
+                     WHERE r.session_id <> @@SPID AND t.text LIKE '%stop_me%'",
+                )
+                .await
+                .unwrap()
+                .into_row()
+                .await
+                .unwrap()
+                .and_then(|row| row.get::<i32, _>(0))
+                .unwrap();
+            assert_eq!(left, 0, "{sql} still running");
+        }
+        // Cancelling after it finished, and the pool still works
+        let token = CancellationToken::new();
+        run(&pool, "SELECT 1", 1000, false, &token).await.unwrap();
+        token.cancel();
+        let after = CancellationToken::new();
+        let out = run(&pool, "SELECT 2", 1000, false, &after).await.unwrap();
+        assert_eq!(out.rows, [[Some("2".into())]]);
     }
 
     const MAX_KEEP: usize = crate::query::MAX_ROWS;

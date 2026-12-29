@@ -213,10 +213,13 @@ fn without_strings(sql: &str) -> String {
 /// The statement's rows into `writer`: what the three sqlx engines share. The cells are read the
 /// way the grid reads them.
 macro_rules! write_rows {
-    ($conn:ident, $sql:ident, $writer:ident, $cell:ident, $type_name:ident) => {{
+    ($conn:ident, $sql:ident, $writer:ident, $token:ident, $cell:ident, $type_name:ident) => {{
         let text = std::sync::Arc::new($sql);
         {
-            let mut results = sqlx::raw_sql(AssertSqlSafe(text.clone())).fetch_many(&mut *$conn);
+            let mut results = cancel::watched(
+                sqlx::raw_sql(AssertSqlSafe(text.clone())).fetch_many(&mut *$conn),
+                $token,
+            );
             while let Some(item) = results.try_next().await.map_err(query_failed)? {
                 let Either::Right(row) = item else { continue };
                 if !$writer.started {
@@ -249,9 +252,9 @@ async fn from_postgres<W: Write + Send>(
     token: &CancellationToken,
 ) -> Result<(), CommandError> {
     let (mut conn, kill) = cancel::postgres(pool, token).await?;
-    let work = async { write_rows!(conn, sql, writer, pg_cell, column_type) };
+    let work = async { write_rows!(conn, sql, writer, token, pg_cell, column_type) };
     let ran = supervise(work, token, kill).await;
-    release(conn, ran.stop_sent);
+    release(conn, ran.discard);
     ran.settle()
 }
 
@@ -270,10 +273,10 @@ async fn from_mysql<W: Write + Send>(
                 .await
                 .map_err(query_failed)?;
         }
-        write_rows!(conn, sql, writer, mysql_cell, column_type)
+        write_rows!(conn, sql, writer, token, mysql_cell, column_type)
     };
     let ran = supervise(work, token, kill).await;
-    release(conn, ran.stop_sent);
+    release(conn, ran.discard);
     ran.settle()
 }
 
@@ -284,7 +287,7 @@ async fn from_sqlite<W: Write + Send>(
     token: &CancellationToken,
 ) -> Result<(), CommandError> {
     let (mut conn, kill) = cancel::sqlite(pool, token).await?;
-    let work = async { write_rows!(conn, sql, writer, sqlite_cell, sqlite_type) };
+    let work = async { write_rows!(conn, sql, writer, token, sqlite_cell, sqlite_type) };
     let ran = supervise(work, token, kill).await;
     release_sqlite(conn, ran.answered()).await;
     ran.settle()

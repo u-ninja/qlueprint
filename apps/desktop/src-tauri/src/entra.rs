@@ -152,9 +152,14 @@ impl Authority {
     }
 }
 
-/// Which server a discovered authority belongs to.
+/// Which server a discovered authority belongs to. Through an SSH tunnel the host is as the SSH
+/// server sees it (often `localhost`), so the tunnel is part of the key.
 fn server_key(server: &MssqlServer) -> String {
-    server.host.trim().to_ascii_lowercase()
+    let host = server.host.trim().to_ascii_lowercase();
+    match &server.ssh {
+        Some(ssh) => format!("{host} via {}", ssh.target().to_ascii_lowercase()),
+        None => host,
+    }
 }
 
 fn discovered(key: &str) -> Option<Authority> {
@@ -848,6 +853,34 @@ async fn azure_cli(tenant: &str) -> Result<Tokens, CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn servers_behind_different_tunnels_dont_share_a_sign_in_authority() {
+        let server = |ssh: Option<(&str, u16, &str)>| -> MssqlServer {
+            let mut json = serde_json::json!({
+                "host": "localhost", "port": 1433, "user": "", "database": "",
+                "auth": "entra_interactive", "encrypt": true, "trustServerCertificate": false,
+            });
+            if let Some((host, port, user)) = ssh {
+                json["ssh"] = serde_json::json!({
+                    "host": host, "port": port, "user": user, "auth": "agent"
+                });
+            }
+            serde_json::from_value(json).unwrap()
+        };
+        let direct = server_key(&server(None));
+        let a = server_key(&server(Some(("jump-a", 22, "ada"))));
+        let b = server_key(&server(Some(("jump-b", 22, "ada"))));
+        let c = server_key(&server(Some(("jump-a", 2222, "ada"))));
+        let d = server_key(&server(Some(("jump-a", 22, "bob"))));
+        let keys = [&direct, &a, &b, &c, &d];
+        for (i, x) in keys.iter().enumerate() {
+            for y in &keys[i + 1..] {
+                assert_ne!(x, y);
+            }
+        }
+        assert_eq!(direct, "localhost");
+    }
 
     #[test]
     fn pkce_challenge_is_the_rfc_7636_example() {

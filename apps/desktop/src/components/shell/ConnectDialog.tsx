@@ -18,8 +18,18 @@ import { Group, GroupInline, GroupRow } from '@/components/ui/group';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Facts } from '@/components/local/StepFrame';
-import { commands, type ConnectRequest, type Engine, type MssqlAuth, type SavedConnection, type SslMode } from '@/bindings';
+import {
+    commands,
+    type ConnectRequest,
+    type Engine,
+    type MssqlAuth,
+    type SavedConnection,
+    type SshAuth,
+    type SshTunnel,
+    type SslMode,
+} from '@/bindings';
 import { errorMessage, useConnections } from '@/stores/connections';
+import { connecting } from '@/stores/ssh-trust';
 import { useLocal } from '@/stores/local';
 import { connectEngine, connectEngines, engineName, type ConnectEngine } from '@/lib/engines';
 import {
@@ -57,6 +67,15 @@ type Values = {
     tenantId: string;
     /** The app's client ID, or a user-assigned managed identity's */
     clientId: string;
+    /** Reach the server through an SSH server; `sshPort` stays text like `port` */
+    ssh: boolean;
+    sshHost: string;
+    sshPort: string;
+    sshUser: string;
+    sshAuth: SshAuth;
+    sshKeyFile: string;
+    /** The SSH password or the key's passphrase */
+    sshSecret: string;
 };
 
 const AZURE_SQL = /\.(database\.windows\.net|database\.chinacloudapi\.cn|database\.usgovcloudapi\.net|fabric\.microsoft\.com)$/i;
@@ -131,6 +150,13 @@ function defaults(engine: ConnectEngine): Values {
         trustServerCertificate: false,
         tenantId: '',
         clientId: '',
+        ssh: false,
+        sshHost: '',
+        sshPort: '22',
+        sshUser: '',
+        sshAuth: 'password',
+        sshKeyFile: '',
+        sshSecret: '',
     };
 }
 
@@ -139,15 +165,33 @@ function editValues(edit: SavedConnection): Values {
     const base = defaults(connectEngine(config.kind));
     if (config.kind === 'sqlite') return { ...base, path: config.path };
     const { host, port, user, database, showAllDatabases } = config;
-    const server = { ...base, host, port: String(port), user, database, showAll: showAllDatabases ?? false };
+    const { ssh } = config;
+    const tunnel = ssh
+        ? { ssh: true, sshHost: ssh.host, sshPort: String(ssh.port), sshUser: ssh.user, sshAuth: ssh.auth, sshKeyFile: ssh.keyFile ?? '' }
+        : {};
+    const server = { ...base, ...tunnel, host, port: String(port), user, database, showAll: showAllDatabases ?? false };
     if (config.kind !== 'mssql') return { ...server, sslMode: config.sslMode ?? 'prefer', sslCa: config.sslCa ?? '' };
     const { instance, auth, encrypt, trustServerCertificate, tenantId, clientId } = config;
     return { ...server, instance: instance ?? '', auth, encrypt, trustServerCertificate, tenantId: tenantId ?? '', clientId: clientId ?? '' };
 }
 
+function tunnelOf(v: Values): SshTunnel | undefined {
+    if (!v.ssh) return undefined;
+    const tunnel = { host: v.sshHost.trim(), port: Number(v.sshPort), user: v.sshUser.trim(), auth: v.sshAuth };
+    return v.sshAuth === 'key_file' ? { ...tunnel, keyFile: v.sshKeyFile.trim() } : tunnel;
+}
+
 function requestOf(engine: ConnectEngine, v: Values): ConnectRequest {
     if (engine.kind === 'sqlite') return { kind: 'sqlite', path: v.path.trim() };
-    const server = { host: v.host.trim(), port: Number(v.port), database: v.database.trim(), showAllDatabases: v.showAll };
+    const server = {
+        host: v.host.trim(),
+        port: Number(v.port),
+        database: v.database.trim(),
+        showAllDatabases: v.showAll,
+        ssh: tunnelOf(v),
+        // An agent has no secret; a blank one keeps the saved one when the tunnel is unchanged
+        sshSecret: v.ssh && v.sshAuth !== 'agent' ? v.sshSecret : '',
+    };
     if (engine.kind !== 'mssql')
         return { kind: engine.kind, ...server, user: v.user.trim(), password: v.password, sslMode: v.sslMode, sslCa: v.sslCa.trim() };
     const method = authMethod(v.auth);
@@ -210,9 +254,65 @@ function fromParsed(p: Parsed, prev: Values): Values {
 }
 
 /** What is wrong with each field that has a rule, keyed by its input's `data-check` */
-type FieldName = 'name' | 'host' | 'port' | 'user' | 'path' | 'string';
+type FieldName = 'name' | 'host' | 'port' | 'user' | 'path' | 'string' | 'sshHost' | 'sshPort' | 'sshUser' | 'sshKey';
 
 type Checks = ReturnType<typeof useFieldChecks<FieldName>>;
+
+const PORT_ERROR = 'Port must be a number from 1 to 65535.';
+
+/** A host and its port in one row: the database server's, or the SSH server's. `name` also names the row's ids */
+function HostPortRow({
+    label,
+    name,
+    host,
+    port,
+    onHost,
+    onPort,
+    hostCheck,
+    portCheck,
+    checks,
+    hint,
+    placeholder,
+}: {
+    label: string;
+    name: string;
+    host: string;
+    port: string;
+    onHost: (host: string) => void;
+    onPort: (port: string) => void;
+    hostCheck: FieldName;
+    portCheck: FieldName;
+    checks: Checks;
+    hint?: string;
+    placeholder?: string;
+}) {
+    const portName = name.replace(/host$/, 'port');
+    return (
+        <GroupRow label={label} id={`connect-${name}`} error={checks.errorOf(hostCheck)} hint={hint}>
+            <Input
+                {...checks.field(hostCheck)}
+                name={name}
+                value={host}
+                onChange={(e) => onHost(e.target.value)}
+                placeholder={placeholder}
+                autoComplete="off"
+                spellCheck={false}
+                required
+            />
+            <GroupInline label="Port" id={`connect-${portName}`} error={checks.errorOf(portCheck)}>
+                <Input
+                    {...checks.field(portCheck)}
+                    name={portName}
+                    inputMode="numeric"
+                    value={port}
+                    onChange={(e) => onPort(e.target.value)}
+                    autoComplete="off"
+                    required
+                />
+            </GroupInline>
+        </GroupRow>
+    );
+}
 
 function Field({ label, name, error, ...props }: { label: string; name: string; error?: string } & ComponentProps<typeof Input>) {
     return (
@@ -223,18 +323,28 @@ function Field({ label, name, error, ...props }: { label: string; name: string; 
 }
 
 /** A field that can be shown, to check what was typed or pasted */
-function PasswordField(props: { value: string; onChange: ComponentProps<'input'>['onChange']; placeholder?: string }) {
+function PasswordField({
+    label = 'Password',
+    name = 'password',
+    ...props
+}: {
+    value: string;
+    onChange: ComponentProps<'input'>['onChange'];
+    placeholder?: string;
+    label?: string;
+    name?: string;
+}) {
     const [shown, setShown] = useState(false);
     const Icon = shown ? HideIcon : ShowIcon;
     return (
-        <GroupRow label="Password" id="connect-password">
-            <Input name="password" type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} {...props} />
+        <GroupRow label={label} id={`connect-${name}`}>
+            <Input name={name} type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} {...props} />
             <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="Show password"
-                title="Show password"
+                aria-label={`Show ${label.toLowerCase()}`}
+                title={`Show ${label.toLowerCase()}`}
                 aria-pressed={shown}
                 onClick={() => setShown(!shown)}
             >
@@ -264,7 +374,7 @@ function DatabaseField({
         setError('');
         setLoading(true);
         try {
-            const found = await commands.listDatabases(request());
+            const found = await connecting.listDatabases(request());
             if (found.length) setDatabases(found);
             else setError('No databases found on this server.');
         } catch (err) {
@@ -410,6 +520,102 @@ function SslRows({ kind, values, change }: { kind: 'postgres' | 'mysql'; values:
                 />
             )}
         </>
+    );
+}
+
+const sshMethods: { id: SshAuth; label: string; hint?: string }[] = [
+    { id: 'password', label: 'Password' },
+    { id: 'key_file', label: 'Key file', hint: 'An OpenSSH or PEM private key. QluePrint keeps the path, not the key.' },
+    { id: 'agent', label: 'SSH agent', hint: 'Signs in with the keys your agent holds. The first five are tried.' },
+];
+
+/** Reaching the database through an SSH server: where it is and how to sign in to it */
+function SshGroup({
+    values,
+    change,
+    edit,
+    checks,
+}: {
+    values: Values;
+    change: (patch: Partial<Values>) => void;
+    edit?: SavedConnection;
+    checks: Checks;
+}) {
+    const method = sshMethods.find((m) => m.id === values.sshAuth) ?? sshMethods[0];
+    // A blank secret keeps the saved one only for the same sign-in method (Rust also needs the same server and user)
+    const keeps = edit?.config.kind !== 'sqlite' && edit?.config.ssh?.auth === values.sshAuth;
+    return (
+        <Group heading="SSH tunnel">
+            <GroupRow wide id="connect-ssh" label="Connect through SSH" hint="For a database that only an SSH server can reach">
+                <Switch checked={values.ssh} onCheckedChange={(ssh) => change({ ssh })} />
+            </GroupRow>
+            {values.ssh && (
+                <>
+                    <HostPortRow
+                        label="SSH host"
+                        name="ssh-host"
+                        host={values.sshHost}
+                        port={values.sshPort}
+                        onHost={(sshHost) => change({ sshHost })}
+                        onPort={(sshPort) => change({ sshPort })}
+                        hostCheck="sshHost"
+                        portCheck="sshPort"
+                        checks={checks}
+                        placeholder="bastion.example.com"
+                    />
+                    <Field
+                        label="SSH user"
+                        {...checks.field('sshUser')}
+                        name="ssh-user"
+                        error={checks.errorOf('sshUser')}
+                        value={values.sshUser}
+                        onChange={(e) => change({ sshUser: e.target.value })}
+                        required
+                    />
+                    <GroupRow label="Method" id="connect-ssh-auth" hint={method.hint}>
+                        <Select value={values.sshAuth} onValueChange={(sshAuth) => change({ sshAuth: sshAuth as SshAuth, sshSecret: '' })}>
+                            <SelectTrigger>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent position="popper">
+                                {sshMethods.map((m) => (
+                                    <SelectItem key={m.id} value={m.id}>
+                                        {m.label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </GroupRow>
+                    {values.sshAuth === 'key_file' && (
+                        <Field
+                            label="Key file"
+                            {...checks.field('sshKey')}
+                            name="ssh-key"
+                            error={checks.errorOf('sshKey')}
+                            value={values.sshKeyFile}
+                            onChange={(e) => change({ sshKeyFile: e.target.value })}
+                            placeholder="~/.ssh/id_ed25519"
+                            className="font-mono text-xs"
+                            required
+                        />
+                    )}
+                    {values.sshAuth !== 'agent' && (
+                        <PasswordField
+                            label={values.sshAuth === 'password' ? 'SSH password' : 'Passphrase'}
+                            name="ssh-secret"
+                            value={values.sshSecret}
+                            onChange={(e) => change({ sshSecret: e.target.value })}
+                            placeholder={keeps ? 'Unchanged' : values.sshAuth === 'key_file' ? 'None' : undefined}
+                        />
+                    )}
+                </>
+            )}
+            {values.ssh && (
+                <p className="px-3 pb-1 text-xs text-fg3">
+                    The tunnel protects the traffic as far as the SSH server. From there to the database, only the SSL setting does.
+                </p>
+            )}
+        </Group>
     );
 }
 
@@ -607,6 +813,8 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
     const [pending, setPending] = useState(false);
     const server = engine.kind !== 'sqlite';
     const mssql = engine.kind === 'mssql';
+    // A saved tunnel is part of the settings being edited: don't hide it under a closed Advanced
+    const [sshOpen] = useState(values.ssh);
 
     const parsed = mode === 'string' ? parseConnectionString(text) : null;
     const target = parsed?.ok ? engineFor(parsed.value, engine, !!edit) : null;
@@ -615,10 +823,14 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
     const checks = useFieldChecks<FieldName>({
         name: !name.trim() && 'Give the connection a name.',
         host: !values.host.trim() && 'Enter the server’s host name, such as localhost.',
-        port: !isPort(values.port) && 'Port must be a number from 1 to 65535.',
+        port: !isPort(values.port) && PORT_ERROR,
         user: !values.user.trim() && 'Enter the user name to sign in with.',
         path: !values.path.trim() && 'Enter the path to the database file.',
         string: stringError || false,
+        sshHost: values.ssh && !values.sshHost.trim() && 'Enter the SSH server’s host name.',
+        sshPort: values.ssh && !isPort(values.sshPort) && PORT_ERROR,
+        sshUser: values.ssh && !values.sshUser.trim() && 'Enter the user name to sign in to the SSH server with.',
+        sshKey: values.ssh && values.sshAuth === 'key_file' && !values.sshKeyFile.trim() && 'Enter the path to the private key file.',
     });
     const form = useRef<HTMLFormElement>(null);
 
@@ -659,7 +871,7 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
         if (!checks.check(form.current)) return;
         setTest('testing');
         try {
-            await commands.testConnection(requestOf(engine, values), edit?.id ?? null);
+            await connecting.testConnection(requestOf(engine, values), edit?.id ?? null);
             setTest({ ok: true });
         } catch (err) {
             setTest({ error: errorMessage(err) });
@@ -742,28 +954,18 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
                                 {server ? (
                                     <>
                                         <Group heading="Server">
-                                            <GroupRow label="Host" id="connect-host" error={checks.errorOf('host')}>
-                                                <Input
-                                                    {...checks.field('host')}
-                                                    name="host"
-                                                    value={values.host}
-                                                    onChange={(e) => change({ host: e.target.value })}
-                                                    autoComplete="off"
-                                                    spellCheck={false}
-                                                    required
-                                                />
-                                                <GroupInline label="Port" id="connect-port" error={checks.errorOf('port')}>
-                                                    <Input
-                                                        {...checks.field('port')}
-                                                        name="port"
-                                                        inputMode="numeric"
-                                                        value={values.port}
-                                                        onChange={(e) => change({ port: e.target.value })}
-                                                        autoComplete="off"
-                                                        required
-                                                    />
-                                                </GroupInline>
-                                            </GroupRow>
+                                            <HostPortRow
+                                                label="Host"
+                                                name="host"
+                                                host={values.host}
+                                                port={values.port}
+                                                onHost={(host) => change({ host })}
+                                                onPort={(port) => change({ port })}
+                                                hostCheck="host"
+                                                portCheck="port"
+                                                checks={checks}
+                                                hint={values.ssh ? 'As the SSH server sees it' : undefined}
+                                            />
                                             {mssql && (
                                                 <Field
                                                     label="Instance"
@@ -840,7 +1042,7 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
                                 </p>
                             )}
                             {server && (
-                                <details className="group">
+                                <details className="group" open={sshOpen || undefined}>
                                     <summary className="flex min-h-(--control) w-fit list-none items-center gap-1 rounded-md px-2 text-fg2 select-none hover:bg-fill hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
                                         <ExpandIcon className="size-4 transition-transform ease-spring group-open:rotate-90" aria-hidden />
                                         Advanced
@@ -859,6 +1061,7 @@ function ConnectForm({ initial, edit, onBack, onDone }: { initial: Engine; edit?
                                                 <Switch checked={values.showAll} onCheckedChange={(showAll) => change({ showAll })} />
                                             </GroupRow>
                                         </Group>
+                                        <SshGroup values={values} change={change} edit={edit} checks={checks} />
                                         {mssql && <MssqlAdvanced values={values} change={change} />}
                                     </div>
                                 </details>

@@ -329,12 +329,12 @@ async fn run_postgres(
 ) -> Result<QueryOutput, CommandError> {
     let (mut conn, kill) = cancel::postgres(pool, token).await?;
     let work = async {
-        postgres_output(&mut conn, sql, keep)
+        postgres_output(&mut conn, sql, keep, token)
             .await
             .map_err(query_failed)
     };
     let ran = supervise(work, token, kill).await;
-    release(conn, ran.stop_sent);
+    release(conn, ran.discard);
     ran.settle()
 }
 
@@ -342,11 +342,12 @@ async fn postgres_output(
     conn: &mut PgConnection,
     sql: String,
     keep: usize,
+    token: &CancellationToken,
 ) -> Result<QueryOutput, sqlx::Error> {
     let sql = Arc::new(sql);
     let results = sqlx::raw_sql(AssertSqlSafe(sql.clone())).fetch_many(&mut *conn);
     let mut output = collect(
-        results,
+        cancel::watched(results, token),
         keep,
         PgQueryResult::rows_affected,
         pg_cell,
@@ -372,12 +373,12 @@ async fn run_mysql(
     // One connection throughout: preparing for the column names needs the USE too
     let (mut conn, kill) = cancel::mysql(pool, token).await?;
     let work = async {
-        mysql_output(&mut conn, sql, database, keep)
+        mysql_output(&mut conn, sql, database, keep, token)
             .await
             .map_err(query_failed)
     };
     let ran = supervise(work, token, kill).await;
-    release(conn, ran.stop_sent);
+    release(conn, ran.discard);
     ran.settle()
 }
 
@@ -386,6 +387,7 @@ async fn mysql_output(
     sql: String,
     database: Option<&str>,
     keep: usize,
+    token: &CancellationToken,
 ) -> Result<QueryOutput, sqlx::Error> {
     let sql = Arc::new(sql);
     let prelude = database.map(use_database);
@@ -395,7 +397,7 @@ async fn mysql_output(
     };
     let results = sqlx::raw_sql(AssertSqlSafe(batch)).fetch_many(&mut *conn);
     let mut output = collect(
-        results,
+        cancel::watched(results, token),
         keep,
         MySqlQueryResult::rows_affected,
         mysql_cell,
@@ -419,7 +421,7 @@ async fn run_sqlite(
 ) -> Result<QueryOutput, CommandError> {
     let (mut conn, kill) = cancel::sqlite(pool, token).await?;
     let work = async {
-        sqlite_output(&mut conn, sql, keep)
+        sqlite_output(&mut conn, sql, keep, token)
             .await
             .map_err(query_failed)
     };
@@ -432,11 +434,12 @@ async fn sqlite_output(
     conn: &mut SqliteConnection,
     sql: String,
     keep: usize,
+    token: &CancellationToken,
 ) -> Result<QueryOutput, sqlx::Error> {
     let sql = Arc::new(sql);
     let results = sqlx::raw_sql(AssertSqlSafe(sql.clone())).fetch_many(&mut *conn);
     let mut output = collect(
-        results,
+        cancel::watched(results, token),
         keep,
         SqliteQueryResult::rows_affected,
         sqlite_cell,

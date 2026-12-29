@@ -86,6 +86,8 @@ pub enum EventKind {
     SampleDataLoaded,
     /// The OS package manager ran an install the user approved.
     NativeInstallRun,
+    /// The user trusted an SSH server's host key; the target holds its fingerprint.
+    SshHostTrusted,
 }
 
 impl EventKind {
@@ -106,6 +108,7 @@ impl EventKind {
             Self::LocalDataDeleted => "local_data_deleted",
             Self::SampleDataLoaded => "sample_data_loaded",
             Self::NativeInstallRun => "native_install_run",
+            Self::SshHostTrusted => "ssh_host_trusted",
         }
     }
 }

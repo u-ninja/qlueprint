@@ -27,6 +27,7 @@ fn main() {
         "update_saved",
         "show_all_databases",
         "test_connection",
+        "trust_ssh_host",
         "list_audit_events",
         "verify_audit_log",
         "export_audit_log",

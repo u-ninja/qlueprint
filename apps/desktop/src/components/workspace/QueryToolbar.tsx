@@ -3,13 +3,12 @@ import { InspectorIcon, RunIcon } from '@/lib/icons';
 import { formatEditor, formatShortcut } from '@/lib/format-editor';
 import { Button } from '@/components/ui/button';
 import { SearchSelect } from '@/components/ui/search-select';
-import { PendingAction } from '@/components/shell/PendingAction';
 import { StatusDot } from '@/components/shell/StatusDot';
 import { useConnections } from '@/stores/connections';
-import { activeConnection, activeDatabase, currentQuery, rerunnable, useQuery } from '@/stores/query';
+import { activeConnection, activeDatabase, currentQuery, rerunnable, runs, useQuery } from '@/stores/query';
 import { useInWorkspace, useUi } from '@/stores/ui';
 import { engineName, hasDatabases } from '@/lib/engines';
-import { explainAnalyzeShortcut, explainShortcut, runShortcut } from '@/lib/utils';
+import { explainAnalyzeShortcut, explainShortcut, runShortcut, stopShortcut } from '@/lib/utils';
 import { motion, useSpring2 } from '@/lib/spring';
 
 /** Whether the tab's own connection is open: without it there is nothing to run on, and no other
@@ -162,13 +161,25 @@ function useMagnetic() {
     return { button, pull, release };
 }
 
+/** Stops what a tab is running; reads "Stopping…" until the server has answered */
+export function StopButton({ tab, disabled }: { tab: string; disabled?: boolean }) {
+    const stop = useQuery((s) => s.stop);
+    const stopping = useQuery(() => runs.stopping(tab));
+    return (
+        <Button variant="ghost" onClick={() => stop(tab)} disabled={disabled || stopping} title={stopShortcut}>
+            {stopping ? 'Stopping…' : 'Stop'}
+        </Button>
+    );
+}
+
 export function QueryToolbar() {
     const magnet = useMagnetic();
-    const running = useQuery((s) => currentQuery(s).runningSince !== null);
+    const running = useQuery((s) => currentQuery(s).runningSince !== null || currentQuery(s).plan?.runningSince != null);
     const hasSelection = useQuery((s) => s.hasSelection);
     const hasSql = useQuery((s) => /\S/.test(currentQuery(s).sql));
     const connected = useCanRun();
     const run = useQuery((s) => s.run);
+    const tabId = useQuery((s) => currentQuery(s).id);
 
     return (
         // On a narrow window the pickers shrink and then wrap, so the toolbar never widens its panel
@@ -179,10 +190,7 @@ export function QueryToolbar() {
                     <RunIcon aria-hidden /> {hasSelection ? 'Run selection' : 'Run'}
                 </Button>
             </div>
-            {/* shortcut: Stop isn't built yet; replace with the real action when it lands */}
-            <PendingAction variant="ghost" aria-label="Stop">
-                Stop
-            </PendingAction>
+            <StopButton tab={tabId} disabled={!running} />
             <ExplainActions />
             <Button
                 variant="ghost"

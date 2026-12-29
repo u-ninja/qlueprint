@@ -28,6 +28,7 @@ mod mssql;
 mod plan;
 mod query;
 mod saved;
+mod ssh;
 
 /// Every command the UI can call. Adding one here also puts it in src/bindings.ts.
 /// New commands also need an entry in build.rs and permissions/app.toml.
@@ -58,6 +59,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             saved::update_saved,
             saved::show_all_databases,
             saved::test_connection,
+            ssh::trust_ssh_host,
             audit::list_audit_events,
             audit::verify_audit_log,
             audit::export_audit_log,
@@ -174,6 +176,7 @@ pub fn run() {
             app.manage(tauri::async_runtime::block_on(audit::Audit::open(
                 &data_dir,
             )));
+            ssh::init(&data_dir);
             app.manage(saved::Saved::load(data_dir.clone()));
             app.manage(local::Local::load(data_dir));
 

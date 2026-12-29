@@ -21,6 +21,7 @@ export {
     Eye as ShowIcon,
     EyeOff as HideIcon,
     Copy as CopyIcon,
+    FileCode as SqlIcon,
     Pencil as EditIcon,
     Trash2 as DeleteIcon,
     CalendarDays as CalendarIcon,

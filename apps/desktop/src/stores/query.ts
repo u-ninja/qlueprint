@@ -15,11 +15,16 @@ import { inShownWorkspace, useUi } from './ui';
 import { newTabTarget } from './shown';
 import { tabTarget } from '@/lib/shown';
 import { moveId, tabIds } from '@/lib/tab-order';
+import { createRuns, exportKey, idle, isStopped, stoppedOf, stoppedText, type RunState } from '@/lib/runs';
 import { isSavingSqlFile, saveSqlFile } from './sql-files';
 
 export type Message = { at: Date; ok: boolean; text: string };
 
-export type Outcome = { ok: true; output: QueryOutput } | { ok: false; error: string };
+/** `stopped`: the user stopped it ("Stopped after 3.2 s"), which isn't a failure; `error` is Rust's own words */
+export type Outcome = { ok: true; output: QueryOutput } | { ok: false; error: string; stopped?: string };
+
+/** The runs in flight by tab id: Stop, closing the tab and disconnecting end them by the id Rust knows them by */
+export const runs = createRuns((runId) => commands.cancelQuery(runId));
 
 export type Sort = { column: string; desc: boolean };
 
@@ -46,7 +51,7 @@ export type CellEdit = { pk: RowEdit['pk']; column: string; from: string | null;
 type RowStep = { key: string; before: RowEdit | undefined; after: RowEdit | undefined }[];
 
 /** A query sheet: its own draft, its own connection and database, and its own last result */
-export type QueryTab = {
+export type QueryTab = RunState & {
     id: string;
     title: string;
     /** What's in the editor now */
@@ -72,7 +77,7 @@ export type QueryTab = {
 };
 
 /** A table opened from the explorer: its own tab with just its rows, no editor */
-export type TableTab = {
+export type TableTab = RunState & {
     /** connection, database, schema and table, so opening the same table again finds this tab */
     id: string;
     connectionId: string;
@@ -213,6 +218,8 @@ type QueryState = {
     switchWorkspace: (id: string) => void;
     /** Forgets a workspace's parked tabs (a removed one) */
     dropWorkspace: (id: string) => void;
+    /** Stops what tab `id` (default: the one on show) is running. Harmless when nothing is, or it has just ended */
+    stop: (id?: string) => void;
 };
 
 /** One workspace's tabs */
@@ -254,6 +261,7 @@ function log(ok: boolean, text: string) {
 /** Explains `sql`, showing the previous plan dimmed meanwhile (`set`), and logs how it went. `what` names
  * what was explained, after "Explain" */
 async function runExplain(
+    tabId: string,
     previous: Plan | null,
     connectionId: string,
     sql: string,
@@ -263,37 +271,76 @@ async function runExplain(
     set: (plan: Plan) => void,
 ) {
     const since = Date.now();
-    set({ runningSince: since, outcome: previous?.outcome ?? null });
-    let outcome: Plan['outcome'];
-    try {
-        outcome = { ok: true, plan: await commands.explainQuery(crypto.randomUUID(), connectionId, sql, database, analyze) };
-    } catch (error) {
-        outcome = { ok: false, error: errorMessage(error) };
-    }
     const label = `${analyze ? 'Explain analyze' : 'Explain'}${what}`;
-    log(
-        outcome.ok,
-        outcome.ok ? `${label}: ${count(outcome.plan.nodes.length, 'step')} · ${(Date.now() - since).toLocaleString()} ms` : outcome.error,
+    const outcome = await track(
+        tabId,
+        // A stopped explain leaves the plan before it
+        ({ runningSince }) => set({ runningSince, outcome: previous?.outcome ?? null }),
+        async (runId): Promise<NonNullable<Plan['outcome']> & { stopped?: string }> => {
+            try {
+                const plan = await commands.explainQuery(runId, connectionId, sql, database, analyze);
+                log(true, `${label}: ${count(plan.nodes.length, 'step')} · ${(Date.now() - since).toLocaleString()} ms`);
+                return { ok: true, plan };
+            } catch (error) {
+                const message = errorMessage(error);
+                if (!isStopped(error)) {
+                    log(false, message);
+                    return { ok: false, error: message };
+                }
+                const stopped = stoppedText(Date.now() - since, message);
+                log(true, `${label}: ${stopped}`);
+                return { ok: false, error: message, stopped };
+            }
+        },
+        since,
     );
-    set({ runningSince: null, outcome });
+    if (outcome) set({ runningSince: null, outcome });
 }
 
-/** `firstRows`: one read statement, so the database may stop at the row cap instead of sending every row to be counted */
+/**
+ * `firstRows`: one read statement, so the database may stop at the row cap instead of sending every row to be counted.
+ * `runId`: what Stop names it by (`runs.start`); a call nobody can stop gets its own
+ */
 async function execute(
     connectionId: string,
     sql: string,
     database: string,
+    runId: string = crypto.randomUUID(),
     allRows = false,
     firstRows = !allRows && rerunnable(sql),
 ): Promise<Outcome> {
+    const since = Date.now();
     let outcome: Outcome;
     try {
-        outcome = { ok: true, output: await commands.runQuery(crypto.randomUUID(), connectionId, sql, database, allRows, firstRows) };
+        outcome = { ok: true, output: await commands.runQuery(runId, connectionId, sql, database, allRows, firstRows) };
     } catch (error) {
-        outcome = { ok: false, error: errorMessage(error) };
+        const message = errorMessage(error);
+        outcome = isStopped(error) ? { ok: false, error: message, stopped: stoppedText(Date.now() - since, message) } : { ok: false, error: message };
     }
-    log(outcome.ok, outcome.ok ? summary(outcome.output) : outcome.error);
+    // Stopping is the person's own doing, so it isn't logged as a failure
+    log(outcome.ok || !!outcome.stopped, outcome.ok ? summary(outcome.output) : (outcome.stopped ?? outcome.error));
     return outcome;
+}
+
+/**
+ * One stoppable run of tab `tabId`: registers it, tells `update` it began (`runningSince`, no stopped note), awaits
+ * `work` (which passes the run id on to Rust) and unregisters. The outcome comes back for the caller to store along
+ * with `...idle`. A stopped run is settled here (`update` gets its "Stopped after…" note, the tab's earlier results
+ * stay) and gives null
+ */
+async function track<T extends object>(
+    tabId: string,
+    update: (patch: { runningSince: number | null; stopped?: string | null }) => void,
+    work: (runId: string) => Promise<T>,
+    since = Date.now(),
+): Promise<T | null> {
+    const runId = runs.start(tabId);
+    update({ runningSince: since, ...idle });
+    const outcome = await work(runId).finally(() => runs.end(tabId, runId));
+    const stopped = stoppedOf(outcome);
+    if (stopped === null) return outcome;
+    update({ runningSince: null, stopped });
+    return null;
 }
 
 /**
@@ -302,10 +349,12 @@ async function execute(
  * results come back as one outcome, the last statement's with the others in `earlier`, as a
  * script run returns them. Anything else runs as one script, in order, on one session
  */
-async function executeScript(connectionId: string, sql: string, database: string): Promise<Outcome> {
+async function executeScript(connectionId: string, sql: string, database: string, runId: string): Promise<Outcome> {
     const statements = splitStatements(sql).map((st) => st.text);
-    if (statements.length < 2 || statements.length > MAX_PARALLEL || !statements.every(rerunnable)) return execute(connectionId, sql, database);
-    const outcomes = await Promise.all(statements.map((st) => execute(connectionId, st, database, false, true)));
+    if (statements.length < 2 || statements.length > MAX_PARALLEL || !statements.every(rerunnable))
+        return execute(connectionId, sql, database, runId);
+    // One id for all of them: Stop ends the lot
+    const outcomes = await Promise.all(statements.map((st) => execute(connectionId, st, database, runId, false, true)));
     const failed = outcomes.find((o) => !o.ok);
     if (failed) return failed;
     const outputs = outcomes.flatMap((o) => (o.ok ? [o.output] : []));
@@ -374,18 +423,21 @@ function countSql(sql: string) {
 async function countCapped(tabId: string, run: Run, last: Outcome, update: (id: string, patch: Partial<QueryTab>) => void) {
     const sets = resultSets(last);
     const statements = resultStatements(run, sets.length);
+    if (!sets.some((set, i) => set.ok && set.output.capped && statements[i])) return;
+    // Its own run, so closing the tab or disconnecting ends the counts too
+    const runId = runs.start(tabId);
     const totals = await Promise.all(
         sets.map(async (set, i) => {
             if (!set.ok || !set.output.capped || !statements[i]) return null;
             try {
-                const { rows } = await commands.runQuery(crypto.randomUUID(), run.connectionId, countSql(statements[i]), run.database, false, false);
+                const { rows } = await commands.runQuery(runId, run.connectionId, countSql(statements[i]), run.database, false, false);
                 const total = Number(rows[0]?.[0]);
                 return Number.isFinite(total) ? total : null;
             } catch {
                 return null;
             }
         }),
-    );
+    ).finally(() => runs.end(tabId, runId));
     if (totals.every((t) => t === null)) return;
     const tab = useQuery.getState().queries.find((q) => q.id === tabId);
     // A newer run, a sort or Load all replaced it meanwhile
@@ -428,20 +480,24 @@ function setCell(edits: TableTab['edits'], { pk, column, from, to }: CellEdit) {
     else delete edits[key];
 }
 
+/** One statement Save runs, and the staged row it writes */
+export type PlannedStatement = { row: RowEdit; sql: string };
+
 /** DELETEs, then one UPDATE per edited row (`UPDATE t SET "a" = 'x', "b" = NULL WHERE <its loaded primary key>`),
- * then INSERTs, so a key deleted can be added again. Numeric columns stay the exact text the database sent */
-export function editStatements(kind: Connection['kind'], schema: string, table: string, columns: ResultColumn[], rows: RowEdit[]) {
+ * then INSERTs, so a key deleted can be added again: the order Save runs them in. Numeric columns stay the exact
+ * text the database sent. Pass one row to get just its statement. These carry row data: show them, never log them */
+export function editPlan(kind: Connection['kind'], schema: string, table: string, columns: ResultColumn[], rows: RowEdit[]): PlannedStatement[] {
     const numeric = new Set(columns.filter((c) => c.kind === 'number').map((c) => c.name));
     const assign = ([c, v]: [string, string | null]) => `${quoteName(kind, c)} = ${sqlValue(v, numeric.has(c), kind)}`;
     const name = qualifiedName(kind, schema, table);
-    const of = (op: RowEdit['op']) => rows.filter((r) => r.op === op);
+    const of = (op: RowEdit['op'], sql: (r: RowEdit) => string) => rows.filter((r) => r.op === op).map((row) => ({ row, sql: sql(row) }));
     return [
-        ...of('delete').map((r) => `DELETE FROM ${name} WHERE ${r.pk.map(assign).join(' AND ')}`),
-        ...of(undefined).map((r) => {
+        ...of('delete', (r) => `DELETE FROM ${name} WHERE ${r.pk.map(assign).join(' AND ')}`),
+        ...of(undefined, (r) => {
             const set = Object.entries(r.changes).map(([c, { to }]) => assign([c, to]));
             return `UPDATE ${name} SET ${set.join(', ')} WHERE ${r.pk.map(assign).join(' AND ')}`;
         }),
-        ...of('insert').map((r) => {
+        ...of('insert', (r) => {
             const set = Object.entries(r.changes);
             if (!set.length) return kind === 'mysql' ? `INSERT INTO ${name} () VALUES ()` : `INSERT INTO ${name} DEFAULT VALUES`;
             const cols = set.map(([c]) => ({ name: c, kind: numeric.has(c) ? 'number' : 'text' }));
@@ -450,6 +506,9 @@ export function editStatements(kind: Connection['kind'], schema: string, table: 
         }),
     ];
 }
+
+/** What `applyEdits` is sent: `editPlan`'s SQL, so Save and the "View SQL" preview can't drift */
+export const editStatements = (...args: Parameters<typeof editPlan>) => editPlan(...args).map((s) => s.sql);
 
 /** A tab's own connection while it's open. Never another one in its place: a statement written for one
  * server must not run on a different one */
@@ -472,10 +531,21 @@ export function selectSql(
     filters: ColumnFilter[] = [],
     limit = ROW_CAP,
 ) {
-    const filter = whereClause(kind, where, filters);
-    const order = sort ? ` ORDER BY ${quoteName(kind, sort.column)} ${sort.desc ? 'DESC' : 'ASC'}` : '';
-    const from = `* FROM ${qualifiedName(kind, schema, table)}${filter}${order}`;
+    const from = fromClause(kind, schema, table, where, sort, filters);
     return kind === 'mssql' ? `SELECT TOP (${limit}) ${from}` : `SELECT ${from} LIMIT ${limit}`;
+}
+
+/** `* FROM table WHERE … ORDER BY …`, with no row limit: what a whole-table export reads, and selectSql's body */
+export function fromClause(
+    kind: Connection['kind'],
+    schema: string,
+    table: string,
+    where = '',
+    sort: Sort | null = null,
+    filters: ColumnFilter[] = [],
+) {
+    const order = sort ? ` ORDER BY ${quoteName(kind, sort.column)} ${sort.desc ? 'DESC' : 'ASC'}` : '';
+    return `* FROM ${qualifiedName(kind, schema, table)}${whereClause(kind, where, filters)}${order}`;
 }
 
 /** " WHERE (…) AND (…)": the typed condition and each column filter, or '' for none. Each part is
@@ -508,6 +578,7 @@ function queryTab(title: string, from?: Pick<QueryTab, 'connectionId' | 'databas
         filePath: null,
         connectionId: from?.connectionId ?? null,
         database: from?.database ?? null,
+        ...idle,
         runningSince: null,
         last: null,
         lastRun: null,
@@ -602,6 +673,7 @@ export const newTableTab = (t: Pick<TableTab, 'connectionId' | 'database' | 'sch
     filters: [],
     sort: null,
     limit: ROW_CAP,
+    ...idle,
     runningSince: null,
     outcome: null,
     edits: {},
@@ -659,11 +731,15 @@ export const useQuery = create<QueryState>()(
                 const tab = get().tables.find((t) => t.id === id);
                 const connection = useConnections.getState().connections.find((c) => c.id === tab?.connectionId);
                 if (!tab || !connection || tab.runningSince !== null) return;
-                updateTable(id, { runningSince: Date.now() });
                 const sql = selectSql(connection.kind, tab.schema, tab.table, tab.where, tab.sort, tab.filters, tab.limit);
+                // Stopped: the rows (and the staged edits that name them) stay as they were
+                const outcome = await track(
+                    id,
+                    (patch) => updateTable(id, patch),
+                    (runId) => execute(tab.connectionId, sql, tab.database, runId, tab.limit > ROW_CAP),
+                );
                 // New rows: an undo step could name rows that aren't there any more
-                const outcome = await execute(tab.connectionId, sql, tab.database, tab.limit > ROW_CAP);
-                updateTable(id, { runningSince: null, outcome, undo: [], redo: [] });
+                if (outcome) updateTable(id, { runningSince: null, ...idle, outcome, undo: [], redo: [] });
             };
 
             return {
@@ -727,9 +803,15 @@ export const useQuery = create<QueryState>()(
 
                     // By id: the user may switch tabs while it runs, the result still lands in this one
                     const startedAt = Date.now();
-                    updateQuery(tab.id, { runningSince: startedAt });
                     const run = { connectionId: connection.id, database: activeDatabase(connection, tab), sql: text };
-                    const outcome = await executeScript(run.connectionId, run.sql, run.database);
+                    const outcome = await track(
+                        tab.id,
+                        (patch) => updateQuery(tab.id, patch),
+                        (runId) => executeScript(run.connectionId, run.sql, run.database, runId),
+                        startedAt,
+                    );
+                    // Stopped: the results before it stay, and it isn't history's "failed"
+                    if (!outcome) return;
                     try {
                         useHistory.getState().addEntry(
                             outcome.ok
@@ -761,7 +843,7 @@ export const useQuery = create<QueryState>()(
                         log(false, `Query ran, but its history could not be saved: ${errorMessage(error)}`);
                     }
                     if (outcome.ok) markAccepted(run.sql);
-                    updateQuery(tab.id, { runningSince: null, last: outcome, lastRun: run, serverSort: null });
+                    updateQuery(tab.id, { runningSince: null, ...idle, last: outcome, lastRun: run, serverSort: null });
                     void countCapped(tab.id, run, outcome, updateQuery);
                 },
 
@@ -769,16 +851,20 @@ export const useQuery = create<QueryState>()(
                     const tab = currentQuery(get());
                     const { lastRun: run, last } = tab;
                     if (!run || !last?.ok || tab.runningSince !== null || !rerunnable(run.sql)) return false;
-                    updateQuery(tab.id, { runningSince: Date.now() });
                     // Keeps "Load all rows": a result longer than the cap had them all
                     const sql = sortedSql(run.sql, last.output.columns, sort);
-                    const outcome = await execute(run.connectionId, sql, run.database, last.output.rows.length > ROW_CAP);
+                    const outcome = await track(
+                        tab.id,
+                        (patch) => updateQuery(tab.id, patch),
+                        (runId) => execute(run.connectionId, sql, run.database, runId, last.output.rows.length > ROW_CAP),
+                    );
+                    if (!outcome) return false;
                     if (!outcome.ok) {
                         log(false, 'Sorted only the loaded rows: the database couldn’t sort the whole result (its error is above).');
-                        updateQuery(tab.id, { runningSince: null });
+                        updateQuery(tab.id, { runningSince: null, ...idle });
                         return false;
                     }
-                    updateQuery(tab.id, { runningSince: null, last: outcome, serverSort: sort });
+                    updateQuery(tab.id, { runningSince: null, ...idle, last: outcome, serverSort: sort });
                     return true;
                 },
 
@@ -788,7 +874,7 @@ export const useQuery = create<QueryState>()(
                     const { tab, connection, text } = target();
                     useUi.getState().setResultsTab('plan');
                     if (tab.plan?.runningSince != null || !connection || !text) return;
-                    await runExplain(tab.plan, connection.id, text, activeDatabase(connection, tab), analyze, '', (plan) =>
+                    await runExplain(tab.id, tab.plan, connection.id, text, activeDatabase(connection, tab), analyze, '', (plan) =>
                         updateQuery(tab.id, { plan }),
                     );
                 },
@@ -801,22 +887,22 @@ export const useQuery = create<QueryState>()(
                     const sql = resultStatements(run, sets.length)[at];
                     const set = sets[at];
                     if (!sql || !set || !rerunnable(sql)) return;
-                    updateQuery(tab.id, { runningSince: Date.now() });
                     // A database sort only exists for a single result
                     const columns = set.ok ? set.output.columns : [];
-                    const outcome = await execute(
-                        run.connectionId,
-                        sortedSql(sql, columns, sets.length > 1 ? null : tab.serverSort),
-                        run.database,
-                        true,
+                    const outcome = await track(
+                        tab.id,
+                        (patch) => updateQuery(tab.id, patch),
+                        (runId) =>
+                            execute(run.connectionId, sortedSql(sql, columns, sets.length > 1 ? null : tab.serverSort), run.database, runId, true),
                     );
+                    if (!outcome) return;
                     // One of several: only its set changes, and a failure (logged in Messages) leaves them all as they were
                     let next = outcome;
                     if (sets.length > 1) {
                         if (!outcome.ok) next = last;
                         else next = updateSet(last, at, toResultSet(outcome.output));
                     }
-                    updateQuery(tab.id, { runningSince: null, last: next });
+                    updateQuery(tab.id, { runningSince: null, ...idle, last: next });
                 },
 
                 save: (id = get().currentQuery) => {
@@ -1007,7 +1093,10 @@ export const useQuery = create<QueryState>()(
                     }
                 },
 
-                closeTab: (id) =>
+                closeTab: (id) => {
+                    // Its query stops on the server too, not just on screen
+                    runs.stop(id);
+                    runs.stop(exportKey(id));
                     set((s) => {
                         const order = tabIds(s);
                         const queries = s.queries.filter((q) => q.id !== id);
@@ -1030,7 +1119,8 @@ export const useQuery = create<QueryState>()(
                             activeTab,
                             currentQuery: queries.some((q) => q.id === activeTab) ? activeTab : current,
                         };
-                    }),
+                    });
+                },
 
                 retarget: (connectionId, database, schema) => {
                     const gone = (t: TableTab | GraphTab) => within(t, connectionId, database, schema);
@@ -1063,7 +1153,7 @@ export const useQuery = create<QueryState>()(
                     const connection = useConnections.getState().connections.find((c) => c.id === tab?.connectionId);
                     if (!tab || !connection || tab.plan?.runningSince != null) return;
                     const sql = selectSql(connection.kind, tab.schema, tab.table, tab.where, tab.sort, tab.filters, tab.limit);
-                    await runExplain(tab.plan, connection.id, sql, tab.database, analyze, ` ${tab.schema}.${tab.table}`, (plan) =>
+                    await runExplain(id, tab.plan, connection.id, sql, tab.database, analyze, ` ${tab.schema}.${tab.table}`, (plan) =>
                         updateTable(id, { plan }),
                     );
                 },
@@ -1098,9 +1188,20 @@ export const useQuery = create<QueryState>()(
                 },
                 dropWorkspace: (id) =>
                     set((s) => {
-                        const { [id]: _, ...rest } = s.parked;
+                        const { [id]: dropped, ...rest } = s.parked;
+                        if (dropped) for (const t of tabIds(dropped)) runs.stop(t);
                         return { parked: rest };
                     }),
+
+                stop: (id = get().activeTab) => {
+                    const tab = get().queries.find((q) => q.id === id) ?? get().tables.find((t) => t.id === id);
+                    // Nothing running, or it just ended: nothing to stop
+                    if (!tab || !runs.running(id) || runs.stopping(id)) return;
+                    runs.stop(id);
+                    // Nothing changed in the tab itself: touch it so what shows "Stopping…" reads again
+                    if ('sql' in tab) updateQuery(id, {});
+                    else updateTable(id, {});
+                },
 
                 setActiveTab: (activeTab) =>
                     set((s) => ({ activeTab, currentQuery: s.queries.some((q) => q.id === activeTab) ? activeTab : s.currentQuery })),

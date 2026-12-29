@@ -14,6 +14,8 @@ import {
     currentQuery,
     newTableTab,
     rowKey,
+    fromClause,
+    qualifiedName,
     type RowEdit,
     ALL_ROWS,
     ROW_CAP,
@@ -21,6 +23,7 @@ import {
     summary,
     resultSets,
     resultStatements,
+    runs,
     useQuery,
     type Outcome,
     type Plan,
@@ -35,6 +38,7 @@ import { tableKey, useTableDetails, type Related } from '@/lib/table-details';
 import { ResultsGrid, type Editor } from './ResultsGrid';
 import { useFields } from './CellEditor';
 import { GridToolbar, ToolbarSlot } from './GridToolbar';
+import { StopButton } from './QueryToolbar';
 import { LoadAllButton, shapeChips, StatusBar, TableStatusBar, type Shape } from './StatusBar';
 import { WhereBar } from './WhereBar';
 import { databaseOf, schemasAreDatabases } from '@/lib/engines';
@@ -274,9 +278,11 @@ function Status() {
     const runningSince = useQuery((s) => currentQuery(s).runningSince);
     const explainingSince = useQuery((s) => currentQuery(s).plan?.runningSince ?? null);
     const last = useQuery((s) => currentQuery(s).last);
+    const stopping = useQuery((s) => runs.stopping(currentQuery(s).id));
+    const stopped = useQuery((s) => currentQuery(s).stopped);
     const since = runningSince ?? explainingSince;
     if (since !== null) {
-        const text = runningSince === null ? 'Explaining…' : last ? 'Running, previous result shown' : 'Running…';
+        const text = runningSince === null ? 'Explaining…' : stopping ? 'Stopping…' : last ? 'Running, previous result shown' : 'Running…';
         return (
             <span role="status" className="flex items-baseline gap-2 whitespace-nowrap">
                 <span className="min-w-0 truncate" title={text}>
@@ -286,6 +292,8 @@ function Status() {
             </span>
         );
     }
+    // Not a failure, so not in red; the result before it is still shown
+    if (stopped) return <span className={meta}>{stopped}</span>;
     // Rows and time are in the footer; a statement without rows says what it did here
     return last?.ok && !last.output.columns.length ? <span className={meta}>{summary(last.output)}</span> : null;
 }
@@ -644,8 +652,26 @@ export function TableResults({ tab: t }: { tab: TableTab }) {
     const openTable = useQuery((s) => s.openTable);
     const name = `${t.schema}.${t.table}`;
     const change = (c: Parameters<typeof queryTable>[1]) => void queryTable(t.id, c);
+    const kind = useConnections((s) => s.connections.find((c) => c.id === t.connectionId)?.kind);
+    // Its filter, order and no row limit, run again on the server and streamed to the file
+    const { id, connectionId, database, schema, table, where, sort, filters } = t;
+    const whole = useMemo(
+        () =>
+            kind
+                ? {
+                      key: id,
+                      connectionId,
+                      database,
+                      sql: `SELECT ${fromClause(kind, schema, table, where, sort, filters)}`,
+                      table: qualifiedName(kind, schema, table),
+                      fileName: table,
+                  }
+                : undefined,
+        [kind, id, connectionId, database, schema, table, where, sort, filters],
+    );
     const toolbar = {
         fileName: t.table,
+        whole,
         refresh: { run: () => change({}), busy: t.runningSince !== null },
         limit: {
             value: t.limit,
@@ -692,6 +718,12 @@ export function TableResults({ tab: t }: { tab: TableTab }) {
                     {panel === 'results' ? (
                         <>
                             <WhereBar tab={t} />
+                            {t.runningSince !== null && <StopButton tab={t.id} />}
+                            {t.stopped && t.runningSince === null && (
+                                <span role="status" className={cn(meta, 'flex-none whitespace-nowrap')}>
+                                    {t.stopped}
+                                </span>
+                            )}
                             <div ref={header.setSlot} className="flex-none" />
                             {/* No rows to draw it: reload and More stay at hand */}
                             {!hasRows && <GridToolbar {...toolbar} formats={[]} scope="" onError={() => {}} />}

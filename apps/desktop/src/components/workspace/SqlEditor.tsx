@@ -72,7 +72,7 @@ const handleMount: OnMount = (editor) => {
         setReadSelection(() => '');
         setHasSelection(false);
     });
-    // ⌘/Ctrl+Enter runs, ⌘/Ctrl+S saves the SQL file, ⌘/Ctrl+E explains (with ⇧, analyzed). Caught on the editor's
+    // ⌘/Ctrl+Enter runs, ⌘/Ctrl+S saves the SQL file, ⌘/Ctrl+E explains (with ⇧, analyzed), ⌘/Ctrl+. stops. Caught on the editor's
     // container in the capture phase, before Monaco's own keybindings (⌘Enter is "insert line below"
     // there) can claim the key. Both ⌘ and Ctrl work on macOS: Ctrl+Enter is what people coming from
     // other SQL tools press. Not Ctrl+E there, which moves to the end of the line
@@ -84,6 +84,7 @@ const handleMount: OnMount = (editor) => {
             if (key === 'e' && (e.metaKey || !isMac)) void useQuery.getState().explain(e.shiftKey);
             else if (e.shiftKey) return;
             else if (key === 'enter') void useQuery.getState().run();
+            else if (key === '.') useQuery.getState().stop();
             else if (key === 's') void saveSqlFile();
             else return;
             e.preventDefault();

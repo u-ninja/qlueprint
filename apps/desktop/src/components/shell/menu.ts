@@ -110,7 +110,7 @@ export const menus: Menu[] = [
         label: 'Query',
         entries: [
             { id: 'run', label: 'Run', keys: 'Ctrl+Enter' },
-            { id: 'stop', label: 'Stop' },
+            { id: 'stop', label: 'Stop', keys: 'Ctrl+.' },
             'separator',
             { id: 'explain', label: 'Explain', keys: 'Ctrl+E' },
             { id: 'explain-analyze', label: 'Explain analyze', keys: 'Ctrl+Shift+E' },
@@ -177,6 +177,7 @@ export function createActions(openConnect: () => void): Actions {
         },
         ...(isTauri && { 'close-window': () => void getCurrentWindow().close() }),
         run: () => void useQuery.getState().run(),
+        stop: () => useQuery.getState().stop(),
         explain: () => void useQuery.getState().explain(),
         'explain-analyze': () => void useQuery.getState().explain(true),
         format: () => void formatEditor(),

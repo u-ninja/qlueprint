@@ -117,6 +117,11 @@ export const commands = {
 	 *  password, the saved connection's password is used, as `update_saved` would.
 	 */
 	testConnection: (request: ConnectRequest_Deserialize, savedId: string | null) => __TAURI_INVOKE<null>("test_connection", { request, savedId }),
+	/**
+	 *  Saves the key the backend just saw for `host`, if the user's fingerprint is that key's and
+	 *  nothing is recorded for the host yet. Only QluePrint's own file is written.
+	 */
+	trustSshHost: (host: string, port: number, fingerprint: string) => __TAURI_INVOKE<null>("trust_ssh_host", { host, port, fingerprint }),
 	listAuditEvents: (filter: AuditFilter_Deserialize) => __TAURI_INVOKE<AuditPage_Serialize>("list_audit_events", { filter }),
 	verifyAuditLog: () => __TAURI_INVOKE<Verification_Serialize>("verify_audit_log"),
 	/**
@@ -261,9 +266,28 @@ export type ColumnKind = "number" | "bool" | "temporal" | "uuid" | "json" | "bin
  *  Typed error for the UI: a stable `code` to branch on and a message safe to show.
  *  sqlx's messages never include the password or a connection string.
  */
-export type CommandError = {
+export type CommandError = CommandError_Serialize | CommandError_Deserialize;
+
+/**
+ *  Typed error for the UI: a stable `code` to branch on and a message safe to show.
+ *  sqlx's messages never include the password or a connection string.
+ */
+export type CommandError_Deserialize = {
 	code: ErrorCode,
 	message: string,
+	/**  With `ssh_host_key_unknown`: the key to show the user before trusting it. */
+	hostKey?: HostKeyInfo | null,
+};
+
+/**
+ *  Typed error for the UI: a stable `code` to branch on and a message safe to show.
+ *  sqlx's messages never include the password or a connection string.
+ */
+export type CommandError_Serialize = {
+	code: ErrorCode,
+	message: string,
+	/**  With `ssh_host_key_unknown`: the key to show the user before trusting it. */
+	hostKey?: HostKeyInfo,
 };
 
 export type ConnectRequest = ConnectRequest_Serialize | ConnectRequest_Deserialize;
@@ -533,7 +557,13 @@ export type ErrorCode = "invalid_input" | "not_connected" | "connect_failed" | "
 /**  A Docker or package-manager command failed for another reason. */
 "provision_failed" | 
 /**  Listing the installed fonts failed. */
-"fonts_failed";
+"fonts_failed" | 
+/**  The SSH tunnel couldn't be set up: unreachable, signed in refused, forwarding off. */
+"ssh_failed" | 
+/**  The SSH server's key isn't recorded yet; the error carries it as `hostKey`. */
+"ssh_host_key_unknown" | 
+/**  The SSH server's key differs from the recorded one, or is revoked. Never offered to trust. */
+"ssh_host_key_changed";
 
 export type EventKind = "connection_saved" | "connection_opened" | "connection_failed" | "connection_closed" | "connection_forgotten" | 
 /**  A password went into the OS credential store. */
@@ -547,7 +577,9 @@ export type EventKind = "connection_saved" | "connection_opened" | "connection_f
 /**  A local instance's data (Docker volume, SQLite file) was deleted. */
 "local_data_deleted" | "sample_data_loaded" | 
 /**  The OS package manager ran an install the user approved. */
-"native_install_run";
+"native_install_run" | 
+/**  The user trusted an SSH server's host key; the target holds its fingerprint. */
+"ssh_host_trusted";
 
 export type ExportDone = {
 	rows: number,
@@ -589,6 +621,15 @@ export type ExportRequest_Serialize = {
 	path: string,
 	/**  The INSERTs' target, already qualified and quoted (`RowFormat::Sql` only) */
 	table: string | null,
+};
+
+/**  A host key the user has not trusted yet, for the confirmation dialog. */
+export type HostKeyInfo = {
+	host: string,
+	port: number,
+	algorithm: string,
+	/**  `SHA256:` and the base64 digest, as `ssh-keygen -l` prints it. */
+	fingerprint: string,
 };
 
 export type IncomingRef = {
@@ -881,11 +922,15 @@ export type MssqlLogin = MssqlLogin_Serialize | MssqlLogin_Deserialize;
 export type MssqlLogin_Deserialize = {
 	/**  The password for a SQL login or Entra password; empty otherwise. */
 	password: string,
+	/**  The SSH password or key passphrase; see `db::ServerLogin::ssh_secret`. */
+	sshSecret?: string,
 } & MssqlServer_Deserialize;
 
 export type MssqlLogin_Serialize = {
 	/**  The password for a SQL login or Entra password; empty otherwise. */
 	password: string,
+	/**  The SSH password or key passphrase; see `db::ServerLogin::ssh_secret`. */
+	sshSecret: string,
 } & MssqlServer_Serialize;
 
 /**
@@ -930,6 +975,8 @@ export type MssqlServer_Deserialize = {
 	clientId?: string,
 	/**  See `db::Server::show_all_databases`. */
 	showAllDatabases?: boolean,
+	/**  Reach the server through an SSH server; see `db::Server::ssh`. */
+	ssh?: SshTunnel_Deserialize | null,
 };
 
 /**
@@ -968,6 +1015,8 @@ export type MssqlServer_Serialize = {
 	clientId: string,
 	/**  See `db::Server::show_all_databases`. */
 	showAllDatabases?: boolean,
+	/**  Reach the server through an SSH server; see `db::Server::ssh`. */
+	ssh?: SshTunnel_Serialize,
 };
 
 /**  The exact commands a native install runs, as shown in the consent dialog (passwords masked). */
@@ -1185,10 +1234,10 @@ export type SampleOutcome_Serialize = {
 
 export type SampleState = "off" | "loaded" | "failed";
 
-/**  A `ConnectRequest` minus the password. */
+/**  A `ConnectRequest` minus its secrets. */
 export type SavedConfig = SavedConfig_Serialize | SavedConfig_Deserialize;
 
-/**  A `ConnectRequest` minus the password. */
+/**  A `ConnectRequest` minus its secrets. */
 export type SavedConfig_Deserialize = {
 	kind: "postgres",
 } & Server_Deserialize | {
@@ -1197,7 +1246,7 @@ export type SavedConfig_Deserialize = {
 	kind: "mssql",
 } & MssqlServer_Deserialize | { kind: "sqlite"; path: string };
 
-/**  A `ConnectRequest` minus the password. */
+/**  A `ConnectRequest` minus its secrets. */
 export type SavedConfig_Serialize = {
 	kind: "postgres",
 } & Server_Serialize | {
@@ -1243,10 +1292,20 @@ export type ServerLogin = ServerLogin_Serialize | ServerLogin_Deserialize;
 
 export type ServerLogin_Deserialize = {
 	password: string,
+	/**
+	 *  The SSH password or key passphrase; empty for none or an agent. Kept in the credential
+	 *  store as `<id>#ssh`, never in the saved file.
+	 */
+	sshSecret?: string,
 } & Server_Deserialize;
 
 export type ServerLogin_Serialize = {
 	password: string,
+	/**
+	 *  The SSH password or key passphrase; empty for none or an agent. Kept in the credential
+	 *  store as `<id>#ssh`, never in the saved file.
+	 */
+	sshSecret: string,
 } & Server_Serialize;
 
 /**  Where a network database server is and who to sign in as. */
@@ -1269,6 +1328,11 @@ export type Server_Deserialize = {
 	sslMode?: SslMode,
 	/**  A CA certificate (PEM file) for verify-ca and verify-full. Empty: the bundled public CAs. */
 	sslCa?: string,
+	/**
+	 *  Reach the server through an SSH server. Missing means no tunnel, so connections saved
+	 *  before tunnels existed still load.
+	 */
+	ssh?: SshTunnel_Deserialize | null,
 };
 
 /**  Where a network database server is and who to sign in as. */
@@ -1291,6 +1355,45 @@ export type Server_Serialize = {
 	sslMode?: SslMode,
 	/**  A CA certificate (PEM file) for verify-ca and verify-full. Empty: the bundled public CAs. */
 	sslCa?: string,
+	/**
+	 *  Reach the server through an SSH server. Missing means no tunnel, so connections saved
+	 *  before tunnels existed still load.
+	 */
+	ssh?: SshTunnel_Serialize,
+};
+
+export type SshAuth = "password" | "key_file" | "agent";
+
+/**
+ *  Where the SSH server is and how to sign in. The password or key passphrase is not here: it
+ *  lives in the OS credential store under `<id>#ssh` (saved.rs).
+ */
+export type SshTunnel = SshTunnel_Serialize | SshTunnel_Deserialize;
+
+/**
+ *  Where the SSH server is and how to sign in. The password or key passphrase is not here: it
+ *  lives in the OS credential store under `<id>#ssh` (saved.rs).
+ */
+export type SshTunnel_Deserialize = {
+	host: string,
+	port: number,
+	user: string,
+	auth: SshAuth,
+	/**  A private key file's path (OpenSSH or PEM); never copied. */
+	keyFile?: string,
+};
+
+/**
+ *  Where the SSH server is and how to sign in. The password or key passphrase is not here: it
+ *  lives in the OS credential store under `<id>#ssh` (saved.rs).
+ */
+export type SshTunnel_Serialize = {
+	host: string,
+	port: number,
+	user: string,
+	auth: SshAuth,
+	/**  A private key file's path (OpenSSH or PEM); never copied. */
+	keyFile?: string,
 };
 
 /**

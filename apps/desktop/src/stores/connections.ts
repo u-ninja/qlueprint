@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { commands, type CommandError, type ConnectRequest, type SavedConfig, type SavedConnection, type Schema } from '@/bindings';
 import { forgetColumns } from '@/lib/columns';
 import { forgetDetails } from '@/lib/table-details';
+import { connecting } from './ssh-trust';
 import { useUi } from './ui';
 
 /**
@@ -76,8 +77,8 @@ export const useConnections = create<ConnectionsState>()((set, get) => {
         const { config } = saved;
         try {
             const [schemas, { current, listed, switchable }] = await Promise.all([
-                commands.listSchemas(saved.id, null),
-                commands.connectionDatabases(saved.id),
+                connecting.listSchemas(saved.id, null),
+                connecting.connectionDatabases(saved.id),
             ]);
             setClosed(saved.id, undefined);
             set((s) => ({
@@ -114,7 +115,7 @@ export const useConnections = create<ConnectionsState>()((set, get) => {
 
         connect: async (request, label) => {
             // Rust saves it only once the connection works, so a typo never ends up in the list
-            await get().add(await commands.connectAndSave(request, label));
+            await get().add(await connecting.connectAndSave(request, label));
         },
 
         add: async (saved) => {
@@ -141,7 +142,7 @@ export const useConnections = create<ConnectionsState>()((set, get) => {
             if (!saved) return;
             setClosed(savedId, 'connecting');
             try {
-                await commands.connectSaved(savedId);
+                await connecting.connectSaved(savedId);
             } catch (error) {
                 setClosed(savedId, { error: errorMessage(error) });
                 return;
@@ -157,7 +158,7 @@ export const useConnections = create<ConnectionsState>()((set, get) => {
         },
 
         loadOtherDatabase: async (id, database) => {
-            const schemas = await commands.listSchemas(id, database);
+            const schemas = await connecting.listSchemas(id, database);
             set((s) => ({
                 connections: s.connections.map((c) => (c.id === id ? { ...c, others: { ...c.others, [database]: schemas } } : c)),
             }));
@@ -182,11 +183,11 @@ export const useConnections = create<ConnectionsState>()((set, get) => {
         },
 
         showAllDatabases: async (savedId) => {
-            await get().add(await commands.showAllDatabases(savedId));
+            await get().add(await connecting.showAllDatabases(savedId));
         },
 
         update: async (savedId, request, label) => {
-            await get().add(await commands.updateSaved(savedId, request, label));
+            await get().add(await connecting.updateSaved(savedId, request, label));
         },
 
         forget: async (savedId) => {

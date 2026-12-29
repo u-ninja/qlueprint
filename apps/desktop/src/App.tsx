@@ -17,6 +17,7 @@ import { SettingsPage } from '@/components/settings/SettingsPage';
 import { CreateLocalDialog } from '@/components/local/CreateLocalDialog';
 import { SchemaEditDialog } from '@/components/diagram/SchemaEditDialog';
 import { DatabaseDialog } from '@/components/shell/DatabaseDialog';
+import { HostKeyDialog } from '@/components/shell/HostKeyDialog';
 import { useUi } from '@/stores/ui';
 import { useQuery } from '@/stores/query';
 import { clamp01, Enter, useSpring } from '@/lib/spring';
@@ -324,6 +325,8 @@ function App() {
             <SchemaEditDialog />
             {/* Opened from the explorer's menus */}
             <DatabaseDialog />
+            {/* Asked by any connect that reaches an SSH server for the first time */}
+            <HostKeyDialog />
         </div>
     );
 }
