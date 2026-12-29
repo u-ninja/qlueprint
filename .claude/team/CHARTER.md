@@ -17,6 +17,7 @@ In this document, "the owner" with nothing after it means the person who owns th
 | A cross-cutting design | `vic` | `rae`, `ned`, `sol` |
 | A UI change | the owner in Frontend (`tom`, `liv`, `ben`, `nat`) | `tai` for design, `zack` for accessibility |
 | A command, driver or query path | the owner in Rust & Backend | `rae`, the engine's owner in Database Specialists |
+| A vendored library in `src-tauri/vendor/` (its `QLUEPRINT_PATCH.md`) | the engine's owner (`finn` sqlx-postgres, `gwen` sqlx-mysql, `hal` tiberius) | `rae`, `owen` for the update |
 | A schema, index, DDL or transaction question | `ada` | the engine's owner |
 | Something that feels slow | `uma` | `tom` (UI), `reid` (measure) |
 | Anything touching secrets, audit or auth | `sol` | `lena`, `milo` |
@@ -36,7 +37,7 @@ The goal is the best result for the fewest tokens. Every agent file already fixe
 
 | Tier | Used for | Count |
 | --- | --- | --- |
-| `opus` | Cross-cutting design and security calls where a wrong answer is expensive: `vic`, `rae`, `ned`, `ada`, `sol`, `uma`, `lena` | 7 |
+| `opus` | Orchestration, and cross-cutting design and security calls where a wrong answer is expensive: `ullas`, `vic`, `rae`, `ned`, `ada`, `sol`, `uma`, `lena` | 8 |
 | `sonnet` | Building, reviewing and specialist advice. The default | 37 |
 
 Move a task up a tier only when the agent says it is beyond its own, and never run an `opus` agent for work a `sonnet` one can do. When the main session spawns an agent it may override the model for a single task.

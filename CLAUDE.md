@@ -48,17 +48,19 @@ open. To see where work stands, read the latest commit's `Next:` section.
 
 ## Team agents
 
-`.claude/agents/` holds 44 specialist agents in 11 departments, four each, each
-named (`liv`, `ben`, `nat`, …). Who they are is in `.claude/team/ROSTER.md`; how
-they work together (gated stages for risky work, two-week sprints for the rest,
-definition of done, hand-offs) is in `.claude/team/CHARTER.md`.
+`.claude/agents/` holds 45 agents in 11 departments (four each, five in Program &
+Delivery), each named (`liv`, `ben`, `nat`, …). `ullas`, the orchestrator, is the
+main session's default agent (`.claude/settings.json`) and does the delegating.
+Who they are is in `.claude/team/ROSTER.md`; how they work together (gated stages
+for risky work, two-week sprints for the rest, definition of done, hand-offs) is
+in `.claude/team/CHARTER.md`.
 
 **Delegate by default.** Any task beyond a trivial edit goes to the agent whose
 department owns the files (the routing table is in the charter), not done inline
 in the main session. Use the fewest agents that cover a task. Each has a fixed
-model tier (opus for 7 architecture and security roles, sonnet otherwise) and
-loads only the skills its work needs; brief them with exact files and ask for
-short answers.
+model tier (opus for the orchestrator and 7 architecture and security roles,
+sonnet otherwise) and loads only the skills its work needs; brief them with exact
+files and ask for short answers.
 They advise and build; they never commit unless asked.
 
 **No agent is the project owner.** Only the person can approve requirements,
